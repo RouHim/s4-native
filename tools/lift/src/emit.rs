@@ -21,6 +21,8 @@ pub struct Ctx<'a> {
     pub lifted: &'a std::collections::BTreeSet<u32>,
     /// Name prefix of lifted functions.
     pub prefix: &'a str,
+    /// Instruction address -> guest address whose value replaces the instruction's immediate (see `--imm-from`).
+    pub imm_from: &'a std::collections::BTreeMap<u32, u32>,
 }
 
 fn gpr(r: Register) -> &'static str {
@@ -235,6 +237,27 @@ impl<'a> Em<'a> {
 
     pub fn read_pub(&self, ins: &Instruction, i: u32) -> Result<String, Unsupported> {
         self.read(ins, i)
+    }
+
+    /// Emits an instruction whose immediate operand comes from guest memory (`--imm-from`).
+    /// Returns false when the instruction has no such form (the caller lifts it normally).
+    pub fn imm_from(&mut self, ins: &Instruction, slot: u32) -> Result<bool, Unsupported> {
+        let value = format!("m.r32({slot:#x}u32)");
+        match ins.mnemonic() {
+            Mnemonic::Mov if ins.op0_kind() == OpKind::Register && ins.op1_kind() == OpKind::Immediate32 => {
+                self.ea(ins)?;
+                let s = write_reg(ins.op0_register(), &value)?;
+                self.line(s);
+            }
+            Mnemonic::Cmp if ins.op1_kind() == OpKind::Immediate32 => {
+                self.ea(ins)?;
+                let bits = self.bits(ins, 0)?;
+                let a = self.read(ins, 0)?;
+                self.line(format!("let a = {a}; let b = {value}; let r = alu::sub({bits}, a, b, 0, &mut fl);"));
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
     }
 
     fn ea(&mut self, ins: &Instruction) -> R {
@@ -904,5 +927,35 @@ impl<'a> Em<'a> {
             _ => return Err(Unsupported(format!("{}", crate::text(ins)))),
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced_x86::{Decoder, DecoderOptions};
+
+    fn emitted(bytes: &[u8], slot: u32) -> String {
+        let mut decoder = Decoder::new(32, bytes, DecoderOptions::NONE);
+        let ins = decoder.decode();
+        let img = Image::empty();
+        let fun = Function { entry: 0, insns: Default::default(), leaders: Default::default(), tables: Default::default(), problems: Vec::new(), labels: Default::default() };
+        let lifted = Default::default();
+        let imm_from = Default::default();
+        let cx = Ctx { img: &img, fun: &fun, lifted: &lifted, prefix: "f_", imm_from: &imm_from };
+        let mut em = Em { cx: &cx, out: String::new(), disp: None };
+        assert!(em.imm_from(&ins, slot).unwrap(), "imm_from did not handle {}", crate::text(&ins));
+        em.out
+    }
+
+    #[test]
+    fn a_mov_immediate_reads_guest_memory() {
+        assert_eq!(emitted(&[0xbd, 0x40, 0x06, 0x00, 0x00], 0x7ff1_0000), "ebp = m.r32(0x7ff10000u32);\n");
+    }
+
+    #[test]
+    fn a_cmp_immediate_reads_guest_memory() {
+        let out = emitted(&[0x81, 0x78, 0x08, 0xb0, 0x04, 0x00, 0x00], 0x7ff1_0004);
+        assert!(out.contains("let a = m.r32(ea); let b = m.r32(0x7ff10004u32); let r = alu::sub(32, a, b, 0, &mut fl);"), "{out}");
     }
 }

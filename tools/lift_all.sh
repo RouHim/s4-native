@@ -49,9 +49,15 @@ TOML
     fi
     tsv="$(function_list "$bin")"
     echo -n "$bin: "
-    patch=()
-    [[ -f "tools/lift/patches/$bin.tsv" ]] && patch=(--patch "tools/lift/patches/$bin.tsv")
-    "target/$host/release/lift" "extracted/s4/Exe/$bin" "$tsv" "s4/lifted/$crate/src" ${patch[@]+"${patch[@]}"} ${parts[@]+"${parts[@]}"} "$@" 2>&1 | tail -1
+    # Screen mode 4 takes its size from guest memory (s4/play/src/display.rs writes these two slots), so the
+    # player picks any resolution at run time instead of it being baked into the lifted code.
+    screen=()
+    if [[ "$bin" == "GfxEngine.dll" ]]; then
+        screen=(--imm-from 18c106a5:7ff10000 --imm-from 18c106aa:7ff10004
+                --imm-from 18c1014c:7ff10000 --imm-from 18c10154:7ff10004
+                --imm-from 18c1022c:7ff10000 --imm-from 18c10234:7ff10004)
+    fi
+    "target/$host/release/lift" "extracted/s4/Exe/$bin" "$tsv" "s4/lifted/$crate/src" ${screen[@]+"${screen[@]}"} ${parts[@]+"${parts[@]}"} "$@" 2>&1 | tail -1
 done <<LIST
 S4_Main.exe s4main
 GfxEngine.dll gfxengine

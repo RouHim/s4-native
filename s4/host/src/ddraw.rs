@@ -25,6 +25,13 @@ const D3D7: &[&str] = &["QueryInterface", "AddRef", "Release", "EnumDevices", "C
 mod d3d;
 pub use d3d::{gpu_probe, gpu_wanted};
 
+/// The display mode the front end wants the game to use. It is offered by `EnumDisplayModes` (the engine treats
+/// a mode as possible only when its enumeration callback has seen it) and shown before the game sets one.
+pub fn set_desired_mode(w: u32, h: u32) {
+    DD.with(|d| d.borrow_mut().desired = Some((w, h)));
+    crate::user32::set_screen(w as i32, h as i32);
+}
+
 fn d3d7_object(c: &mut Cpu) -> u32 {
     let vt = make_vtable(
         c,
@@ -78,6 +85,8 @@ struct Dd {
     surface_vtable: u32,
     /// Bumped whenever a surface's pixels may have changed (for the GPU's copies of textures).
     versions: HashMap<u32, u64>,
+    /// The mode the front end wants, offered by `EnumDisplayModes` so the engine accepts the widescreen mode.
+    desired: Option<(u32, u32)>,
 }
 
 /// The DirectDraw state is shared by every guest thread (a program may set the display mode on one thread and create its
@@ -240,7 +249,13 @@ fn create_vtable(c: &mut Cpu, v1: bool) -> u32 {
                 ("EnumDisplayModes", 5, |c, a| {
                     // (flags, filter desc, context, callback): 16-bit modes only.
                     let desc = crate::heap::alloc_zeroed(c, 128);
-                    for (w, h) in [(640u32, 480u32), (800, 600), (1024, 768), (1152, 864), (1280, 720), (1280, 960), (1280, 1024), (1600, 1200), (1920, 1080)] {
+                    let mut modes = vec![(640u32, 480u32), (800, 600), (1024, 768), (1152, 864), (1280, 720), (1280, 960), (1280, 1024), (1600, 1200), (1920, 1080)];
+                    if let Some((w, h)) = DD.with(|d| d.borrow().desired) {
+                        if !modes.contains(&(w, h)) {
+                            modes.push((w, h));
+                        }
+                    }
+                    for (w, h) in modes {
                         c.mem.fill(desc, 0, 124);
                         c.mem.w32(desc, 124);
                         c.mem.w32(desc + 4, 0x2 | 0x4 | 0x8 | 0x1000 | 0x400000);

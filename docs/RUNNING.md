@@ -5,8 +5,9 @@ target/<host triple>/release/s4play <game directory>      # e.g. extracted/s4
 ```
 
 The game starts the way it does on Windows: Ubisoft and Blue Byte logos, intro, then the main menu.
-The first frame appears after a second or two. The window scales to the screen; the game itself runs
-in its own modes (800×600 in the menus, 1024×768 in a match).
+The first frame appears after a second or two. The window scales to the screen; the menus run at
+800×600 and a match uses the chosen screen mode (the automatic widescreen size by default, see
+[Resolution and scaling](#resolution-and-scaling)).
 
 ## Controls
 
@@ -42,14 +43,17 @@ change the environment; if sound is missing there, the log shows which `audio:` 
 
 | Option (command line / variable) | Meaning |
 |---|---|
-| `--resolution auto\|keep\|800x600\|1024x768\|1280x1024\|1920x1080` (`S4_RESOLUTION`) | The game's screen mode. `auto` (the default) picks the biggest that fits your desktop: 1920x1080 on a full-HD desktop or bigger. `keep` leaves the setting of the game folder alone. The choice is written to `Screenmode` in `Config/GameSettings.cfg` (1 to 4), which is where the game reads it |
+| `--resolution auto\|keep\|WxH` (`S4_RESOLUTION`) | The game's screen mode. `auto` (the default) picks the biggest standard widescreen mode that fits the desktop (4K on a 4K desktop, 1440p on a 1440p desktop, 1280x720 on a 1366x768 one), so 4K and ultrawide screens work out of the box. `keep` leaves the setting of the game folder alone (for its widescreen mode 4, the automatic size is used because the file does not store it). `800x600`, `1024x768` and `1280x1024` select the game's small modes; any other `WxH` from 800x600 to 7680x4320 (for example `1920x1080`, `2560x1440`, `3440x1440`, `3840x2160`, up to 8K) uses the widescreen mode. The choice is written to `Screenmode` in `Config/GameSettings.cfg` (1 to 4), which is where the game reads it |
 | `--scale pixelart\|linear\|nearest\|integer` (`S4_SCALE`) | How the picture is scaled to the window. `pixelart` (default): sharp pixels, smooth only at the edges between scales. `linear`: smooth. `nearest`: hard pixels at any scale. `integer`: hard pixels at whole-number scales only |
 
-The game itself has the modes 800x600, 1024x768 and 1280x1024, and a fourth, 1600x1200, that this project turns into
-1920x1080 (the lifter patches the size in the translated GfxEngine, see `tools/lift/patches/`, and the host changes the
-game's own size table in memory). The engine draws any size with the layout of the 1280x1024 mode, so a larger mode
-shows more of the map. The menus and videos stay at their own sizes and are scaled into the window. The window starts at
-the mode's size, reduced to fit the desktop; Alt+Enter toggles full screen.
+The game itself has the modes 800x600, 1024x768 and 1280x1024, and a fourth, 1600x1200, which this project uses as the
+widescreen slot at any size: the lifter makes the translated GfxEngine read the width and height from two guest-memory
+words (`--imm-from` in `tools/lift_all.sh`), and `s4play` writes the chosen size there before the game starts. The host
+also changes the game's own size table in memory and adds the size to the DirectDraw modes it offers. The game's code is
+not changed and no re-translation is needed when the resolution changes. The engine draws any size with the layout of the
+1280x1024 mode, so a larger mode shows more of the map. The menus and videos stay at their own sizes and are scaled into
+the window. The window starts at the mode's size, reduced to fit the desktop; Alt+Enter toggles full screen. The
+software renderer is slower, most noticeably at 2560x1440 and above.
 
 ## Graphics
 

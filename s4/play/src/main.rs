@@ -1,4 +1,4 @@
-//! Plays the lifted original game: `s4play [game dir] [--resolution auto|keep|800x600|1024x768|1280x1024|1920x1080] [--scale pixelart|linear|nearest|integer]`.
+//! Plays the lifted original game: `s4play [game dir] [--resolution auto|keep|WxH] [--scale pixelart|linear|nearest|integer]`.
 //!
 //! The game runs on its own thread (the lifted code, with the Windows functions it imports implemented
 //! by `s4-host`); this thread owns the SDL3 window: it shows the guest's screen, turns SDL's mouse,
@@ -601,8 +601,10 @@ fn parse_options() -> Options {
             "--resolution" => resolution = inline.or_else(|| args.next()),
             "--scale" => scale = inline.or_else(|| args.next()),
             "-h" | "--help" => {
-                println!("usage: s4play [game folder] [--resolution auto|keep|800x600|1024x768|1280x1024|1920x1080] [--scale pixelart|linear|nearest|integer]");
-                println!("  --resolution  the game's screen mode (default auto: the biggest that suits the desktop; keep: as the game folder has it)");
+                println!("usage: s4play [game folder] [--resolution auto|keep|WxH] [--scale pixelart|linear|nearest|integer]");
+                println!("  --resolution  the game's screen mode (default auto: the biggest standard widescreen size that fits the desktop;");
+                println!("                keep: as the game folder has it;");
+                println!("                800x600, 1024x768, 1280x1024 for the game's small modes, or any WxH from 800x600 to 7680x4320)");
                 println!("  --scale       how the picture is scaled to the window (default pixelart: sharp, smooth in between)");
                 std::process::exit(0);
             }
@@ -647,6 +649,10 @@ fn main() {
         }
         (r.w, r.h)
     };
+    let desktop = match display::auto_choice(usable) {
+        display::Choice::Size(w, h) => (w, h),
+        _ => display::size_of(display::WIDESCREEN_MODE),
+    };
     let choice = match opts.resolution {
         display::Choice::Auto => display::auto_choice(usable),
         c => c,
@@ -680,10 +686,12 @@ fn main() {
         // Tells the host layer to offer no Direct3D device.
         unsafe { std::env::set_var("S4_D3D", "0") };
     }
-    let first = display::size_of_choice(&choice, kept);
+    let first = display::size_of_choice(&choice, kept, desktop);
     eprintln!("screen size {}x{} ({choice:?})", first.0, first.1);
+    // What Windows reports and DirectDraw offers: the display mode the game is about to choose.
+    s4_host::ddraw::set_desired_mode(first.0, first.1);
     let mut app = App::new(display::window_size(first, usable), opts.scale);
-    let hd = display::mode_of(&choice).or(kept) == Some(4);
+    let widescreen = display::mode_of(&choice).or(kept) == Some(display::WIDESCREEN_MODE);
     std::thread::Builder::new()
         .name("guest-main".into())
         .stack_size(256 << 20)
@@ -693,8 +701,12 @@ fn main() {
             let data = std::env::var("XDG_DATA_HOME").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/tmp".into())).join(".local/share")).join("s4-native");
             s4_host::fs::init(&game, &data);
             w.load_game(&game.join("Exe"));
-            if hd && !display::patch_size_table(&w.mem(), display::size_of(4)) {
-                eprintln!("the game's table of screen sizes is not where it is expected (GOG 2.50.1516 is the tested version)");
+            if widescreen {
+                w.mem().w32(display::WIDTH_SLOT, first.0);
+                w.mem().w32(display::HEIGHT_SLOT, first.1);
+                if !display::patch_size_table(&w.mem(), first) {
+                    eprintln!("the game's table of screen sizes is not where it is expected (GOG 2.50.1516 is the tested version)");
+                }
             }
             w.attach_all();
             profile::scan_counters(w.mem());

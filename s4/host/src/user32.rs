@@ -134,6 +134,11 @@ pub fn set_screen(w: i32, h: i32) {
     with(|u| u.screen = (w, h));
 }
 
+/// The screen size the game sees.
+pub fn screen() -> (i32, i32) {
+    with(|u| u.screen)
+}
+
 /// Number of window messages waiting.
 pub(crate) fn queue_len() -> usize {
     with(|u| u.queue.len())

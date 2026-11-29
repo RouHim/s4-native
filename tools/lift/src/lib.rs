@@ -36,13 +36,13 @@ pub fn fn_name(prefix: &str, addr: u32) -> String {
 }
 
 /// Rust source of one function.
-pub fn lift_function(img: &pe::Image, fun: &cfg::Function, lifted: &BTreeSet<u32>, prefix: &str) -> Result<(String, Vec<String>), Unsupported> {
+pub fn lift_function(img: &pe::Image, fun: &cfg::Function, lifted: &BTreeSet<u32>, prefix: &str, imm_from: &std::collections::BTreeMap<u32, u32>) -> Result<(String, Vec<String>), Unsupported> {
     if !fun.problems.is_empty() {
         return Err(Unsupported(fun.problems.join("; ")));
     }
     // Functions with labels are re-entered at them by computed jumps from deeper in the stack (GuestJump), like catch continuations.
     let wrapped = fun.has_seh() || !cfg::setjmp_returns(img, fun).is_empty() || !fun.labels.is_empty();
-    let cx = Ctx { img, fun, lifted, prefix };
+    let cx = Ctx { img, fun, lifted, prefix, imm_from };
     let mut em = Em { cx: &cx, out: String::new(), disp: None };
     let name = fn_name(prefix, fun.entry);
     let mut body = String::new();
@@ -64,14 +64,22 @@ pub fn lift_function(img: &pe::Image, fun: &cfg::Function, lifted: &BTreeSet<u32
         }
         let next = ins.next_ip() as u32;
         let mark = em.out.len();
-        let terminated = match terminator(&mut em, ins, fun) {
-            Ok(t) => t,
-            Err(e) => {
-                // An instruction we cannot lift becomes a trap that fires only if it is executed.
-                em.out.truncate(mark);
-                gaps.push(format!("{:08x} {}: {}", ins.ip(), text(ins), e.0));
-                writeln!(em.out, "// {:08x} {}\npanic!(\"lift gap: {} at {:#x}\");", ins.ip(), text(ins), text(ins).replace('"', "'"), ins.ip()).unwrap();
-                true
+        let terminated = if let Some(&slot) = imm_from.get(&a) {
+            match em.imm_from(ins, slot) {
+                Ok(true) => false,
+                Ok(false) => panic!("--imm-from at {a:#x}: {} has no immediate operand to replace", text(ins)),
+                Err(e) => panic!("--imm-from at {a:#x}: {}: {}", text(ins), e.0),
+            }
+        } else {
+            match terminator(&mut em, ins, fun) {
+                Ok(t) => t,
+                Err(e) => {
+                    // An instruction we cannot lift becomes a trap that fires only if it is executed.
+                    em.out.truncate(mark);
+                    gaps.push(format!("{:08x} {}: {}", ins.ip(), text(ins), e.0));
+                    writeln!(em.out, "// {:08x} {}\npanic!(\"lift gap: {} at {:#x}\");", ins.ip(), text(ins), text(ins).replace('"', "'"), ins.ip()).unwrap();
+                    true
+                }
             }
         };
         if terminated {
@@ -133,7 +141,8 @@ pub fn lift_single(name: &str, ins: &Instruction) -> Result<String, Unsupported>
     let img = pe::Image::empty();
     let fun = cfg::Function { entry: 0, insns: Default::default(), leaders: Default::default(), tables: Default::default(), problems: Vec::new(), labels: Default::default() };
     let lifted = BTreeSet::new();
-    let cx = Ctx { img: &img, fun: &fun, lifted: &lifted, prefix: "f_" };
+    let imm_from = std::collections::BTreeMap::new();
+    let cx = Ctx { img: &img, fun: &fun, lifted: &lifted, prefix: "f_", imm_from: &imm_from };
     let mut em = Em { cx: &cx, out: String::new(), disp: Some("DISP.load(std::sync::atomic::Ordering::Relaxed)".into()) };
     em.insn(ins)?;
     Ok(format!(

@@ -62,8 +62,8 @@ pub fn all() -> Vec<Shim> {
         sh!("gdi32.dll", "GetDeviceCaps", 2, |_, a| match a[1] {
             12 => 16,  // BITSPIXEL
             14 => 1,   // PLANES
-            8 => 1920, // HORZRES
-            10 => 1080,
+            8 => crate::user32::screen().0 as u32,  // HORZRES
+            10 => crate::user32::screen().1 as u32, // VERTRES
             88 | 90 => 96,
             _ => 0,
         }),

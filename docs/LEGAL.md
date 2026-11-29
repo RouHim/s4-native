@@ -24,8 +24,8 @@ project would have had to avoid exactly that. The consequences are deliberate:
   host layer, the front end, the tests, the tools and this documentation.
 - `tools/lift/functions/*.tsv` (S4 only; The Settlers III is translated without a function list) list the start addresses of the functions of the supported build (plain
   numbers, produced with a decompiler's help, no names, no code).
-- `tools/lift/patches/*.tsv` hold a few byte-level changes applied to your copy of a DLL in memory before it is
-  translated (today: the size of screen mode 4, six 32-bit numbers in GfxEngine). They are addresses and numbers, no code.
+- `tools/lift_all.sh` names six instruction addresses whose screen-size values the translated GfxEngine reads from
+  guest memory instead of having them baked in. They are addresses and numbers, no code.
 - It contains one library derived from the game's *file formats*, `s4/formats-clean`, written in a
   **clean-room process**: one side wrote a specification and test vectors from observation of the formats
   (synthetic input files and expected results; no code, names or addresses; the terrain tables are constants taken from the game); a separate implementer (an AI coding agent running in a

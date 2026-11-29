@@ -1,71 +1,126 @@
 //! Screen resolution: which of the game's screen modes to use, and how big the window starts.
 //!
 //! The game knows four screen modes, chosen by `Screenmode` in `Config/GameSettings.cfg`:
-//! 1 = 800x600, 2 = 1024x768, 3 = 1280x1024, and 4 = 1600x1200 in the original, 1920x1080 here: `tools/lift_all.sh`
-//! patches the size in the translated GfxEngine (`tools/lift/patches`). (`WindowWidth`/`WindowHeight` there only matter for the
-//! game's own windowed mode, which this program does not use.) The game reads the file at start-up,
-//! so the choice is written to the file before the game is loaded; the game rewrites the file itself
-//! when it saves its settings.
+//! 1 = 800x600, 2 = 1024x768, 3 = 1280x1024, and 4, the widescreen slot. The original's mode 4 is
+//! 1600x1200; here mode 4 takes its size from [`WIDTH_SLOT`] and [`HEIGHT_SLOT`] in guest memory, which this
+//! program writes before the game starts. The lifted GfxEngine reads those two values (`--imm-from` in
+//! `tools/lift_all.sh`), so any resolution works without translating the game again. The game reads the
+//! config file at start-up, so the choice is written before the game is loaded; the game rewrites the file
+//! itself when it saves its settings.
 //!
-//! The game also keeps the mode sizes in a table in its data; entry 4 is changed to 1920x1080 in memory after the
-//! game is loaded (nothing on disk changes), so that both agree. The engine renders any size with the layout of
-//! the 1280x1024 mode, so the map view simply gets bigger.
+//! The game also keeps the mode sizes in a table in its data; entry 4 is changed in memory after the game is
+//! loaded (nothing on disk changes), so that both agree. The engine renders any size with the layout of the
+//! 1280x1024 mode, so the map view simply gets bigger.
 
 use std::path::Path;
 
-/// (mode number, width, height)
+/// Guest addresses of the two 32-bit values the lifted GfxEngine reads for mode 4 (see `tools/lift_all.sh`).
+/// They lie just above the main thread's stack (`0x7ff0_0000`, which grows down) and below the high
+/// `VirtualAlloc` range, so nothing else maps there.
+pub const WIDTH_SLOT: u32 = 0x7ff1_0000;
+pub const HEIGHT_SLOT: u32 = WIDTH_SLOT + 4;
+
+/// (mode number, width, height); mode 4's size is the default for the widescreen slot.
 pub const MODES: [(u8, u32, u32); 4] = [(1, 800, 600), (2, 1024, 768), (3, 1280, 1024), (4, 1920, 1080)];
+
+/// The widescreen mode whose size comes from guest memory.
+pub const WIDESCREEN_MODE: u8 = 4;
+
+/// Bounds for sizes chosen on the command line or taken from the desktop.
+pub const MIN_SIZE: (u32, u32) = (800, 600);
+pub const MAX_SIZE: (u32, u32) = (7680, 4320);
 
 /// Guest address of the game's table of screen sizes (four pairs of 32-bit width, height), in `S4_Main.exe` of
 /// GOG 2.50.1516. Checked before it is changed.
 pub const SIZE_TABLE: u32 = 0x665b48;
 
-
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Choice {
-    /// The largest mode that suits the desktop.
+    /// The biggest standard widescreen size that fits the desktop.
     Auto,
     /// Leave the setting of the game folder alone.
     Keep,
+    /// One of the game's small built-in modes (1 to 3).
     Mode(u8),
+    /// The widescreen mode (4) at any size.
+    Size(u32, u32),
 }
 
-/// `auto`, `keep`, `800x600`, `1024x768`, `1280x1024`, `1920x1080` (or `hd`; or the mode number 1 to 4).
+/// Parses `WxH` within [`MIN_SIZE`]..=[`MAX_SIZE`], or `None` for anything else.
+fn parse_size(s: &str) -> Option<(u32, u32)> {
+    let (w, h) = s.split_once('x')?;
+    let w: u32 = w.trim().parse().ok()?;
+    let h: u32 = h.trim().parse().ok()?;
+    if w < MIN_SIZE.0 || h < MIN_SIZE.1 || w > MAX_SIZE.0 || h > MAX_SIZE.1 {
+        return None;
+    }
+    Some((w, h))
+}
+
+/// `auto`, `keep`, `800x600`, `1024x768`, `1280x1024`, any `WxH` (for example `1920x1080`, `2560x1440`,
+/// `3440x1440` or `3840x2160`), or the mode number 1 to 3. `hd`/`fhd`/`1080p` mean 1920x1080.
 pub fn parse_choice(s: &str) -> Result<Choice, String> {
     let s = s.trim().to_ascii_lowercase();
     match s.as_str() {
         "auto" | "" => return Ok(Choice::Auto),
         "keep" => return Ok(Choice::Keep),
-        "hd" | "fhd" | "1080p" => return Ok(Choice::Mode(4)),
+        "hd" | "fhd" | "1080p" => return Ok(Choice::Size(1920, 1080)),
+        "1" => return Ok(Choice::Mode(1)),
+        "2" => return Ok(Choice::Mode(2)),
+        "3" => return Ok(Choice::Mode(3)),
+        "4" => return Ok(Choice::Size(size_of(WIDESCREEN_MODE).0, size_of(WIDESCREEN_MODE).1)),
         _ => {}
     }
-    for (n, w, h) in MODES {
-        if s == format!("{w}x{h}") || s == n.to_string() {
-            return Ok(Choice::Mode(n));
+    for (n, w, h) in MODES.iter().take(3) {
+        if s == format!("{w}x{h}") {
+            return Ok(Choice::Mode(*n));
         }
     }
-    Err(format!("unknown resolution {s:?}: use auto, keep, 800x600, 1024x768, 1280x1024 or 1920x1080"))
+    if let Some(size) = parse_size(&s) {
+        return Ok(Choice::Size(size.0, size.1));
+    }
+    Err(format!(
+        "unknown resolution {s:?}: use auto, keep, 800x600, 1024x768, 1280x1024, 1920x1080, or any WxH from {}x{} to {}x{}",
+        MIN_SIZE.0, MIN_SIZE.1, MAX_SIZE.0, MAX_SIZE.1
+    ))
 }
 
-/// The choice for a desktop whose usable area is `usable` (width, height): the biggest mode that fits, so a
-/// full-screen window shows it at its own size or a little bigger (1920x1080 on a full-HD desktop or bigger).
+/// Standard widescreen sizes for `auto`, largest first; a little more than the usable height is accepted
+/// because the window starts at 90% of the size anyway (and desktop panels take a strip off the height).
+const AUTO_MODES: [(u32, u32); 11] = [
+    (7680, 4320), // 8K
+    (5120, 2880), // 5K
+    (3840, 2160), // 4K
+    (3440, 1440), // ultrawide
+    (2560, 1600),
+    (2560, 1440),
+    (2560, 1080),
+    (1920, 1200),
+    (1920, 1080),
+    (1600, 900),
+    (1280, 720),
+];
+
+/// The size for a desktop whose usable area is `usable`: the biggest standard widescreen mode that fits
+/// (4K on a 4K desktop, 1440p on 1440p, and so on), else the usable area itself. The window starts at 90% of it.
 pub fn auto_choice(usable: (i32, i32)) -> Choice {
-    let (w, h) = usable;
-    if w >= 1900 && h >= 1000 {
-        Choice::Mode(4)
-    } else if h >= 1000 {
-        Choice::Mode(3)
-    } else if h >= 740 {
-        Choice::Mode(2)
-    } else {
-        Choice::Mode(1)
+    let w = usable.0.max(1) as u32;
+    let h = usable.1.max(1) as u32;
+    for (mw, mh) in AUTO_MODES {
+        if w >= mw && h + 48 >= mh {
+            return Choice::Size(mw, mh);
+        }
     }
+    let w = w.clamp(MIN_SIZE.0, MAX_SIZE.0) & !1;
+    let h = h.clamp(MIN_SIZE.1, MAX_SIZE.1) & !1;
+    Choice::Size(w, h)
 }
 
 /// The game mode (value of `Screenmode`) a choice needs, if it names one.
 pub fn mode_of(c: &Choice) -> Option<u8> {
     match c {
         Choice::Mode(m) => Some(*m),
+        Choice::Size(..) => Some(WIDESCREEN_MODE),
         _ => None,
     }
 }
@@ -74,11 +129,17 @@ pub fn size_of(mode: u8) -> (u32, u32) {
     MODES.iter().find(|m| m.0 == mode).map(|m| (m.1, m.2)).unwrap_or((800, 600))
 }
 
-/// The screen size a choice gives (`kept` is the mode stored in the game folder, for `Keep`).
-pub fn size_of_choice(c: &Choice, kept: Option<u8>) -> (u32, u32) {
+/// The screen size a choice gives. `kept` is the mode stored in the game folder (for `Keep`); a kept mode 4
+/// uses `desktop`, since its size is not in the file.
+pub fn size_of_choice(c: &Choice, kept: Option<u8>, desktop: (u32, u32)) -> (u32, u32) {
     match c {
+        Choice::Size(w, h) => (*w, *h),
         Choice::Mode(m) => size_of(*m),
-        _ => size_of(kept.unwrap_or(1)),
+        Choice::Auto => desktop,
+        Choice::Keep => match kept.unwrap_or(1) {
+            WIDESCREEN_MODE => desktop,
+            m => size_of(m),
+        },
     }
 }
 
@@ -150,21 +211,39 @@ mod tests {
     fn choices() {
         assert_eq!(parse_choice("auto"), Ok(Choice::Auto));
         assert_eq!(parse_choice("1280X1024"), Ok(Choice::Mode(3)));
-        assert_eq!(parse_choice("1920x1080"), Ok(Choice::Mode(4)));
-        assert_eq!(parse_choice("HD"), Ok(Choice::Mode(4)));
+        assert_eq!(parse_choice("800x600"), Ok(Choice::Mode(1)));
+        assert_eq!(parse_choice("1920x1080"), Ok(Choice::Size(1920, 1080)));
+        assert_eq!(parse_choice("HD"), Ok(Choice::Size(1920, 1080)));
+        assert_eq!(parse_choice("2560x1440"), Ok(Choice::Size(2560, 1440)));
+        assert_eq!(parse_choice("3440x1440"), Ok(Choice::Size(3440, 1440)));
+        assert_eq!(parse_choice("3840x2160"), Ok(Choice::Size(3840, 2160)));
+        assert_eq!(parse_choice("1920x1200"), Ok(Choice::Size(1920, 1200)));
         assert_eq!(parse_choice("2"), Ok(Choice::Mode(2)));
         assert_eq!(parse_choice("keep"), Ok(Choice::Keep));
-        assert!(parse_choice("1920x1200").is_err());
+        assert!(parse_choice("640x480").is_err());
+        assert!(parse_choice("7681x2160").is_err());
     }
 
     #[test]
     fn auto_follows_the_desktop() {
-        assert_eq!(auto_choice((1920, 1050)), Choice::Mode(4));
-        assert_eq!(auto_choice((2560, 1400)), Choice::Mode(4));
-        assert_eq!(auto_choice((1600, 1170)), Choice::Mode(3));
-        assert_eq!(auto_choice((1280, 1024)), Choice::Mode(3));
-        assert_eq!(auto_choice((1366, 768)), Choice::Mode(2));
-        assert_eq!(auto_choice((1024, 600)), Choice::Mode(1));
+        assert_eq!(auto_choice((3840, 2160)), Choice::Size(3840, 2160));
+        assert_eq!(auto_choice((3840, 2120)), Choice::Size(3840, 2160));
+        assert_eq!(auto_choice((3440, 1440)), Choice::Size(3440, 1440));
+        assert_eq!(auto_choice((2560, 1400)), Choice::Size(2560, 1440));
+        assert_eq!(auto_choice((2560, 1080)), Choice::Size(2560, 1080));
+        assert_eq!(auto_choice((1920, 1050)), Choice::Size(1920, 1080));
+        assert_eq!(auto_choice((1366, 768)), Choice::Size(1280, 720));
+        assert_eq!(auto_choice((1024, 600)), Choice::Size(1024, 600));
+        assert_eq!(auto_choice((100, 100)), Choice::Size(800, 600));
+    }
+
+    #[test]
+    fn the_widescreen_slot_is_two_dwords() {
+        assert_eq!(HEIGHT_SLOT, WIDTH_SLOT + 4);
+        assert_eq!(mode_of(&Choice::Size(3840, 2160)), Some(WIDESCREEN_MODE));
+        assert_eq!(size_of_choice(&Choice::Size(3840, 2160), None, (1920, 1080)), (3840, 2160));
+        assert_eq!(size_of_choice(&Choice::Keep, Some(WIDESCREEN_MODE), (2560, 1440)), (2560, 1440));
+        assert_eq!(size_of_choice(&Choice::Keep, Some(2), (2560, 1440)), (1024, 768));
     }
 
     #[test]
