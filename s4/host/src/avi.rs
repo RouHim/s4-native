@@ -447,14 +447,15 @@ fn scale_frame(dib: &[u8], w: u32, h: u32, sw: u32, sh: u32) -> crate::present::
     let scale = (sw as f64 / w as f64).min(sh as f64 / h as f64);
     let (dw, dh) = (((w as f64 * scale) as u32).min(sw), ((h as f64 * scale) as u32).min(sh));
     let (ox, oy) = ((sw - dw) / 2, (sh - dh) / 2);
-    let mut pixels = vec![0u32; (sw * sh) as usize];
+    let mut pixels = vec![0u8; (sw * sh * 4) as usize];
     for y in 0..dh {
         let sy = ((y as f64 / scale) as u32).min(h - 1);
         let row = ((h - 1 - sy) * w * 3) as usize;
         for x in 0..dw {
             let sx = ((x as f64 / scale) as u32).min(w - 1) as usize;
             let p = &dib[row + sx * 3..row + sx * 3 + 3];
-            pixels[((y + oy) * sw + x + ox) as usize] = (p[2] as u32) << 16 | (p[1] as u32) << 8 | p[0] as u32;
+            let at = (((y + oy) * sw + x + ox) * 4) as usize;
+            pixels[at..at + 4].copy_from_slice(&[p[2], p[1], p[0], 255]);
         }
     }
     crate::present::Frame { w: sw, h: sh, pixels }

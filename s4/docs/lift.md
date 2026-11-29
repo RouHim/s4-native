@@ -10,7 +10,7 @@ generated locally (`tools/lift.sh`) and never committed (`s4/lifted/*/src/` is i
 ## Pieces
 | | |
 |---|---|
-| `tools/lift` | iced-x86 decoder, control-flow discovery per function (jump tables included), Rust emitter. One Rust function per original function, `loop { match pc { block => ... } }`, registers and flags in locals, memory/stack/x87 through `s4-x86`. `lift cases` writes the conformance cases. |
+| `tools/lift` | iced-x86 decoder, control-flow discovery per function (jump tables included), Rust emitter. One Rust function per original function, `loop { match pc { block => ... } }` over dense block numbers (branch targets become indices, so a tight loop does not pay a chain of address comparisons per branch; a function whose control flow cannot be mapped, next to a lift gap, keeps addresses), registers and flags in locals, memory/stack/x87 through `s4-x86`. `lift cases` writes the conformance cases. |
 | `s4/x86` (`s4-x86`) | Runtime: `alu` (flag-exact integer ops), `Fpu` (x87 register stack, TOP, tags, status/control words, C1/PE/IE/ZE), `mmx`, `string` ops, `Mem` (flat 32-bit address space at a base pointer), `native` (Wine only: call code that is not lifted — the original's functions, system DLLs — on the emulated stack; execute single instructions on the CPU). |
 | `s4/x87` (`s4-x87`) | The software x87 arithmetic (64-bit significand, all rounding/precision modes, sqrt, NaN payloads, status of each rounding). Checked against the hardware in `tests/x87.rs`. |
 | `s4/lifted/<module>` | Generated crates (`tools/lift.sh GfxEngine.dll gfxengine`). |

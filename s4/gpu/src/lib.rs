@@ -119,8 +119,8 @@ struct Target {
     ring: Vec<(wgpu::Buffer, std::sync::Arc<std::sync::atomic::AtomicBool>)>,
 }
 
-/// Receives a finished picture from [`Gpu::present_async`]: width, height, pixels 0x00RRGGBB.
-pub type PresentSink = std::sync::Arc<dyn Fn(u32, u32, Vec<u32>) + Send + Sync>;
+/// Receives a finished picture from [`Gpu::present_async`]: width, height, RGBA8 pixels (rows packed).
+pub type PresentSink = std::sync::Arc<dyn Fn(u32, u32, Vec<u8>) + Send + Sync>;
 
 struct PresentJob {
     device: wgpu::Device,
@@ -554,14 +554,11 @@ impl Gpu {
                         let _ = job.device.poll(wgpu::PollType::wait_indefinitely());
                         if done_rx.recv().ok().and_then(|r| r.ok()).is_some() {
                             if let Ok(data) = slice.get_mapped_range() {
-                                let mut pixels = Vec::with_capacity((w * h) as usize);
+                                let row_len = (w * 4) as usize;
+                                let mut pixels = Vec::with_capacity(row_len * h as usize);
                                 for row in 0..h as usize {
-                                    let r = &data[row * job.padded_row as usize..row * job.padded_row as usize + (w * 4) as usize];
-                                    // The surface is 16-bit: keep what it could show (5-6-5 bits per colour), as the software path does.
-                                    pixels.extend(r.chunks_exact(4).map(|p| {
-                                        let (r, g, b) = ((p[0] >> 3) as u32, (p[1] >> 2) as u32, (p[2] >> 3) as u32);
-                                        ((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2)
-                                    }));
+                                    let r = &data[row * job.padded_row as usize..row * job.padded_row as usize + row_len];
+                                    pixels.extend_from_slice(r);
                                 }
                                 drop(data);
                                 job.buffer.unmap();
@@ -938,14 +935,8 @@ mod tests {
         assert_eq!(px(&img, 8, 1, 4), [255, 0, 0, 255]);
     }
 
-    /// What a presented pixel looks like: 5-6-5 bits per colour, expanded.
-    fn q565(rgb: [u8; 3]) -> u32 {
-        let (r, g, b) = ((rgb[0] >> 3) as u32, (rgb[1] >> 2) as u32, (rgb[2] >> 3) as u32);
-        ((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2)
-    }
-
     /// The target's whole picture through `present_async`.
-    fn presented(g: &mut Gpu, t: TargetId) -> (u32, u32, Vec<u32>) {
+    fn presented(g: &mut Gpu, t: TargetId) -> (u32, u32, Vec<u8>) {
         let (tx, rx) = std::sync::mpsc::channel();
         let sink: PresentSink = std::sync::Arc::new(move |w, h, px| {
             let _ = tx.send((w, h, px));
@@ -972,8 +963,8 @@ mod tests {
         for y in 0..8u32 {
             for x in 0..8u32 {
                 let inside = (3..5).contains(&x) && (4..7).contains(&y);
-                let want = if inside { q565([((x - 3 + 1) * 60) as u8, ((y - 4 + 1) * 60) as u8, 100]) } else { 0 };
-                assert_eq!(px[(y * 8 + x) as usize], want, "pixel ({x}, {y})");
+                let want = if inside { [((x - 3 + 1) * 60) as u8, ((y - 4 + 1) * 60) as u8, 100, 255] } else { [0, 0, 0, 0] };
+                assert_eq!(px[((y * 8 + x) * 4) as usize..][..4], want, "pixel ({x}, {y})");
             }
         }
     }
@@ -988,8 +979,8 @@ mod tests {
         g.end_scene_lazy(t);
         g.blit(t, tex, (0, 0, 2, 1), (1, 1), true);
         let (_, _, px) = presented(&mut g, t);
-        assert_eq!(px[(1 * 4 + 1) as usize], q565([255, 0, 0]));
-        assert_eq!(px[(1 * 4 + 2) as usize], q565([9, 9, 9]), "the transparent texel leaves the picture alone");
+        assert_eq!(px[(1 * 4 + 1) as usize * 4..][..4], [255, 0, 0, 255]);
+        assert_eq!(px[(1 * 4 + 2) as usize * 4..][..4], [9, 9, 9, 9], "the transparent texel leaves the picture alone");
     }
 
     #[test]
@@ -1003,6 +994,6 @@ mod tests {
         let ta = g.target_texture(a).unwrap();
         g.blit(b, ta, (0, 0, 4, 4), (0, 0), false);
         let (_, _, px) = presented(&mut g, b);
-        assert!(px.iter().all(|&p| p == q565([0, 0x80, 0xff])), "{:x?}", &px[..4]);
+        assert!(px.chunks_exact(4).all(|p| p == [0, 0x80, 0xff, 255]), "{:x?}", &px[..4]);
     }
 }

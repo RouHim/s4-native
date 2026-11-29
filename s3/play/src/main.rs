@@ -1,4 +1,4 @@
-//! Plays the lifted Settlers III: `s3play [game dir] [--scale pixelart|linear|nearest|integer]`.
+//! Plays the lifted Settlers III: `s3play [game dir] [--scale pixelart|linear|nearest|integer] [--windowed]`.
 //!
 //! The game runs on its own thread (the lifted code, with the Windows functions it imports implemented
 //! by `s4-host`); this thread owns the SDL3 window: it shows the guest's screen, turns SDL's mouse,
@@ -101,10 +101,14 @@ fn sdl_error() -> String {
 }
 
 impl App {
-    fn new(window_size: (i32, i32), scale: Scale) -> App {
+    fn new(window_size: (i32, i32), scale: Scale, fullscreen: bool) -> App {
         let title = CString::new(std::env::var("S4_TITLE").unwrap_or_else(|_| "The Settlers IV (native)".into())).unwrap();
+        let mut flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+        if fullscreen {
+            flags |= SDL_WINDOW_FULLSCREEN;
+        }
         let (window, renderer) = unsafe {
-            let window = SDL_CreateWindow(title.as_ptr(), window_size.0, window_size.1, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+            let window = SDL_CreateWindow(title.as_ptr(), window_size.0, window_size.1, flags);
             assert!(!window.is_null(), "cannot create a window: {}", sdl_error());
             let renderer = SDL_CreateRenderer(window, null());
             assert!(!renderer.is_null(), "cannot create a renderer: {}", sdl_error());
@@ -142,7 +146,7 @@ impl App {
             shift: false,
             ctrl: false,
             alt: false,
-            fullscreen: false,
+            fullscreen,
             pending_char: None,
             text_events: false,
             redraw: true,
@@ -701,14 +705,17 @@ fn main() {
     let mut game = None;
     let mut resolution = std::env::var("S3_RESOLUTION").ok();
     let mut scale = std::env::var("S4_SCALE").ok();
+    let mut windowed = std::env::var_os("S3_WINDOWED").is_some();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--scale" => scale = args.next(),
             "--resolution" => resolution = args.next(),
+            "--windowed" => windowed = true,
             "-h" | "--help" => {
-                println!("usage: s3play [game folder] [--resolution auto|keep|640x480|800x600|1024x768] [--scale pixelart|linear|nearest|integer]");
+                println!("usage: s3play [game folder] [--resolution auto|keep|640x480|800x600|1024x768] [--scale pixelart|linear|nearest|integer] [--windowed]");
                 println!("  --resolution  the game's screen mode (default auto: the biggest that fits the desktop; keep: as the game has it)");
+                println!("  --windowed    start in a window (default full screen; Alt+Enter switches)");
                 std::process::exit(0);
             }
             _ if a.starts_with("--") => {
@@ -752,7 +759,7 @@ fn main() {
     };
     let (ww, wh) = mode.map_or((800, 600), |m| modes[m]);
     let k = (usable.0 as f64 * 0.9 / ww as f64).min(usable.1 as f64 * 0.9 / wh as f64).min(1.0);
-    let mut app = App::new(((ww as f64 * k).round() as i32, (wh as f64 * k).round() as i32), scale);
+    let mut app = App::new(((ww as f64 * k).round() as i32, (wh as f64 * k).round() as i32), scale, !windowed);
     std::thread::Builder::new()
         .name("guest-main".into())
         .stack_size(256 << 20)

@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 pub struct Frame {
     pub w: u32,
     pub h: u32,
-    /// 0x00RRGGBB.
-    pub pixels: Vec<u32>,
+    /// RGBA8, `w * h * 4` bytes (the window's texture takes it as `SDL_PIXELFORMAT_XBGR8888`).
+    pub pixels: Vec<u8>,
 }
 
 static FRAME: Mutex<Option<(u64, Arc<Frame>)>> = Mutex::new(None);

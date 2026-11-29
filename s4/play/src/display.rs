@@ -102,7 +102,8 @@ const AUTO_MODES: [(u32, u32); 11] = [
 ];
 
 /// The size for a desktop whose usable area is `usable`: the biggest standard widescreen mode that fits
-/// (4K on a 4K desktop, 1440p on 1440p, and so on), else the usable area itself. The window starts at 90% of it.
+/// (4K on a 4K desktop, 1440p on 1440p, and so on), else the usable area itself. The window (not full screen)
+/// starts at 90% of it.
 pub fn auto_choice(usable: (i32, i32)) -> Choice {
     let w = usable.0.max(1) as u32;
     let h = usable.1.max(1) as u32;
@@ -196,7 +197,8 @@ fn write_keys(game: &Path, keys: &[(&str, u32)]) -> std::io::Result<bool> {
     Ok(changed)
 }
 
-/// The window's starting size: the mode's size, reduced to fit in 90% of the desktop's usable area.
+/// The size of the window when the game is not full screen: the mode's size, reduced to fit in 90% of the
+/// desktop's usable area. (The game starts full screen; Alt+Enter switches to this window.)
 pub fn window_size(frame: (u32, u32), usable: (i32, i32)) -> (i32, i32) {
     let (fw, fh) = (frame.0 as f64, frame.1 as f64);
     let k = (usable.0 as f64 * 0.9 / fw).min(usable.1 as f64 * 0.9 / fh).min(1.0);

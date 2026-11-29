@@ -515,12 +515,12 @@ fn sync_resident(c: &Cpu, obj: u32) {
     if trace() {
         eprintln!("d3d sync_to_cpu {obj:#x}");
     }
-    // The pixels are 5-6-5 expanded; back to the surface's words.
+    // The pixels are RGBA8; back to the surface's 5-6-5 words.
     let mut row = vec![0u8; (w * 2) as usize];
     for y in 0..h {
-        for (d, p) in row.chunks_exact_mut(2).zip(&px[(y * w) as usize..((y + 1) * w) as usize]) {
-            let v = (((p >> 16) & 0xff) >> 3) << 11 | (((p >> 8) & 0xff) >> 2) << 5 | ((p & 0xff) >> 3);
-            d.copy_from_slice(&(v as u16).to_le_bytes());
+        for (d, p) in row.chunks_exact_mut(2).zip(px[(y * w * 4) as usize..((y + 1) * w * 4) as usize].chunks_exact(4)) {
+            let v = ((p[0] >> 3) as u16) << 11 | ((p[1] >> 2) as u16) << 5 | (p[2] >> 3) as u16;
+            d.copy_from_slice(&v.to_le_bytes());
         }
         c.mem.write_bytes(s.ptr + y * s.pitch, &row);
     }

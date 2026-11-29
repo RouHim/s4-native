@@ -184,7 +184,12 @@ impl World {
     pub fn new(dispatchers: &[Dispatch]) -> World {
         let base = reserve();
         let mem = Mem { base };
-        let _ = PROCESS.set(Process { mem, dispatchers: dispatchers.to_vec() });
+        // The imports (a third of all calls) are checked before the lifted modules: otherwise every
+        // Direct3D/DirectDraw call runs through every module's dispatch first.
+        let mut all = Vec::with_capacity(dispatchers.len() + 1);
+        all.push(shim_dispatch as Dispatch);
+        all.extend_from_slice(dispatchers);
+        let _ = PROCESS.set(Process { mem, dispatchers: all });
         let mut cpu = new_cpu(STACK_TOP);
         cpu.fs_w32(0x18, 0); // TEB self pointer is set by the thread table
         let mut w = World { cpu, modules: Vec::new(), missing: HashMap::new() };
@@ -302,6 +307,15 @@ impl World {
     }
 }
 
+/// Dispatch for the imports' magic addresses, tried before the lifted modules.
+fn shim_dispatch(c: &mut Cpu, addr: u32) -> bool {
+    if !(MAGIC..MAGIC_END).contains(&addr) {
+        return false;
+    }
+    shim_entry(c, addr);
+    true
+}
+
 /// `Cpu::fallback`: a call to a magic address runs the shim.
 fn shim_entry(c: &mut Cpu, addr: u32) {
     if !(MAGIC..MAGIC_END).contains(&addr) {
@@ -322,7 +336,20 @@ fn shim_entry(c: &mut Cpu, addr: u32) {
         panic!("call to the import {} which is not implemented", shim.name);
     }
     let m = c.mem;
-    let args: Vec<u32> = (0..shim.args as u32).map(|i| m.r32(c.esp.wrapping_add(4 + 4 * i))).collect();
+    // Arguments are read into a stack array: a heap allocation on every Direct3D call would cost more
+    // than the call itself. (No Windows API takes more than a dozen arguments; the rest fall back.)
+    let n = shim.args as usize;
+    let mut small = [0u32; 16];
+    let mut big: Vec<u32> = Vec::new();
+    let args: &[u32] = if n <= small.len() {
+        for (i, a) in small[..n].iter_mut().enumerate() {
+            *a = m.r32(c.esp.wrapping_add(4 + 4 * i as u32));
+        }
+        &small[..n]
+    } else {
+        big.extend((0..n as u32).map(|i| m.r32(c.esp.wrapping_add(4 + 4 * i))));
+        &big
+    };
     static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let trace = *TRACE.get_or_init(|| std::env::var_os("S4_HOST_TRACE").is_some());
     ddraw::flush_pending_show(c);

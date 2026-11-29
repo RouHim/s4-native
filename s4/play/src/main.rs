@@ -1,4 +1,4 @@
-//! Plays the lifted original game: `s4play [game dir] [--resolution auto|keep|WxH] [--scale pixelart|linear|nearest|integer]`.
+//! Plays the lifted original game: `s4play [game dir] [--resolution auto|keep|WxH] [--scale pixelart|linear|nearest|integer] [--windowed]`.
 //!
 //! The game runs on its own thread (the lifted code, with the Windows functions it imports implemented
 //! by `s4-host`); this thread owns the SDL3 window: it shows the guest's screen, turns SDL's mouse,
@@ -103,15 +103,38 @@ fn sdl_error() -> String {
 }
 
 impl App {
-    fn new(window_size: (i32, i32), scale: Scale) -> App {
+    fn new(window_size: (i32, i32), scale: Scale, fullscreen: bool) -> App {
         let title = CString::new(std::env::var("S4_TITLE").unwrap_or_else(|_| "The Settlers IV (native)".into())).unwrap();
+        let mut flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+        if fullscreen {
+            flags |= SDL_WINDOW_FULLSCREEN;
+        }
         let (window, renderer) = unsafe {
-            let window = SDL_CreateWindow(title.as_ptr(), window_size.0, window_size.1, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+            let window = SDL_CreateWindow(title.as_ptr(), window_size.0, window_size.1, flags);
             assert!(!window.is_null(), "cannot create a window: {}", sdl_error());
             let renderer = SDL_CreateRenderer(window, null());
             assert!(!renderer.is_null(), "cannot create a renderer: {}", sdl_error());
-            if std::env::var_os("S4_VSYNC").is_some() {
-                SDL_SetRenderVSync(renderer, 1);
+            if std::env::var_os("S4_DRAW_TRACE").is_some() {
+                let name = SDL_GetRendererName(renderer);
+                if !name.is_null() {
+                    eprintln!("renderer: {}", CStr::from_ptr(name).to_string_lossy());
+                }
+            }
+            // Immediate presentation by default (lowest latency, and the game may run faster than the
+            // display); `S4_VSYNC=1` is tear-free, `adaptive` tears only when a picture is late.
+            let vsync = std::env::var("S4_VSYNC").ok().map(|v| v.trim().to_ascii_lowercase());
+            let mode = match vsync.as_deref() {
+                Some("1") | Some("on") => 1,
+                Some("adaptive") | Some("auto") => SDL_RENDERER_VSYNC_ADAPTIVE,
+                Some("0") | Some("off") | None => 0,
+                Some(other) => {
+                    eprintln!("S4_VSYNC={other:?}: use 0, 1 or adaptive");
+                    0
+                }
+            };
+            if mode != 0 && !SDL_SetRenderVSync(renderer, mode) {
+                // No adaptive vsync on this renderer: do not add the latency of plain vsync.
+                SDL_SetRenderVSync(renderer, 0);
             }
             SDL_SetRenderLogicalPresentation(renderer, 800, 600, SDL_LOGICAL_PRESENTATION_LETTERBOX);
             let started = SDL_StartTextInput(window);
@@ -141,7 +164,7 @@ impl App {
             shift: false,
             ctrl: false,
             alt: false,
-            fullscreen: false,
+            fullscreen,
             pending_char: None,
             text_events: false,
             redraw: true,
@@ -420,8 +443,8 @@ impl App {
             if now >= std::env::var("S4_FRAME_AT").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0) {
                 self.dumped = true;
                 let mut out = format!("P6\n{} {}\n255\n", f.w, f.h).into_bytes();
-                for p in &f.pixels {
-                    out.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, *p as u8]);
+                for p in f.pixels.chunks_exact(4) {
+                    out.extend_from_slice(&[p[0], p[1], p[2]]);
                 }
                 let _ = std::fs::write(path, out);
             }
@@ -512,7 +535,7 @@ impl App {
                 if !self.texture.is_null() {
                     SDL_DestroyTexture(self.texture);
                 }
-                self.texture = SDL_CreateTexture(self.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, frame.w as c_int, frame.h as c_int);
+                self.texture = SDL_CreateTexture(self.renderer, SDL_PIXELFORMAT_XBGR8888, SDL_TEXTUREACCESS_STREAMING, frame.w as c_int, frame.h as c_int);
                 assert!(!self.texture.is_null(), "cannot create the screen texture: {}", sdl_error());
                 self.scale.apply(self.texture);
                 self.shown = (frame.w, frame.h);
@@ -585,12 +608,15 @@ struct Options {
     game: String,
     resolution: display::Choice,
     scale: Scale,
+    /// Start in a window instead of full screen (`--windowed`, `S4_WINDOWED`).
+    windowed: bool,
 }
 
 fn parse_options() -> Options {
     let mut game = None;
     let mut resolution = std::env::var("S4_RESOLUTION").ok();
     let mut scale = std::env::var("S4_SCALE").ok();
+    let mut windowed = std::env::var_os("S4_WINDOWED").is_some();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let (key, inline) = match a.split_once('=') {
@@ -600,12 +626,14 @@ fn parse_options() -> Options {
         match key.as_str() {
             "--resolution" => resolution = inline.or_else(|| args.next()),
             "--scale" => scale = inline.or_else(|| args.next()),
+            "--windowed" => windowed = true,
             "-h" | "--help" => {
-                println!("usage: s4play [game folder] [--resolution auto|keep|WxH] [--scale pixelart|linear|nearest|integer]");
+                println!("usage: s4play [game folder] [--resolution auto|keep|WxH] [--scale pixelart|linear|nearest|integer] [--windowed]");
                 println!("  --resolution  the game's screen mode (default auto: the biggest standard widescreen size that fits the desktop;");
                 println!("                keep: as the game folder has it;");
                 println!("                800x600, 1024x768, 1280x1024 for the game's small modes, or any WxH from 800x600 to 7680x4320)");
                 println!("  --scale       how the picture is scaled to the window (default pixelart: sharp, smooth in between)");
+                println!("  --windowed    start in a window (default full screen; Alt+Enter switches)");
                 std::process::exit(0);
             }
             _ if key.starts_with("--") => {
@@ -623,6 +651,7 @@ fn parse_options() -> Options {
         game: game.unwrap_or_else(|| "extracted/s4".into()),
         resolution: display::parse_choice(resolution.as_deref().unwrap_or("auto")).unwrap_or_else(|e| die(e)),
         scale: Scale::parse(scale.as_deref().unwrap_or("")).unwrap_or_else(|e| die(e)),
+        windowed,
     }
 }
 
@@ -690,7 +719,7 @@ fn main() {
     eprintln!("screen size {}x{} ({choice:?})", first.0, first.1);
     // What Windows reports and DirectDraw offers: the display mode the game is about to choose.
     s4_host::ddraw::set_desired_mode(first.0, first.1);
-    let mut app = App::new(display::window_size(first, usable), opts.scale);
+    let mut app = App::new(display::window_size(first, usable), opts.scale, !opts.windowed);
     let widescreen = display::mode_of(&choice).or(kept) == Some(display::WIDESCREEN_MODE);
     std::thread::Builder::new()
         .name("guest-main".into())

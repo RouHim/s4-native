@@ -7,7 +7,8 @@ default-members = ["s4/dllexport", "s4/difftest", "s4/x87", "s4/x86", "tools/gfx
 [profile.release]
 opt-level = 2
 
-# Generated code compiles much faster (and is still fast enough) at opt-level 1.
+# Generated code compiles much faster at opt-level 1; the engine crate, where nearly half the
+# guest CPU time is, gets full optimization.
 [profile.release.package.lifted-ir50]
 opt-level = 1
 
@@ -15,7 +16,7 @@ opt-level = 1
 opt-level = 1
 
 [profile.release.package.lifted-gfxengine]
-opt-level = 1
+opt-level = 3
 
 # The parts of S3.EXE (tools/lift_s3.sh): rustc runs one per core, so few code generation units each (memory).
 [profile.release.package.lifted-s3main-p00]

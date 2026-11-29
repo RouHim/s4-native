@@ -14,7 +14,8 @@ The first frame appears after a second or two. The window scales to the screen; 
 As in the original game: left button selects and commands, right button drag moves the camera
 (joystick-like: the farther you drag from where you pressed, the faster it scrolls), arrow keys scroll,
 the screen edge scrolls when *Border scrolling* is on, Escape opens the in-game menu, and the HUD's
-top-left buttons open options, save, load and quit. Alt+Enter toggles full screen. Holding the right button and moving works on a
+top-left buttons open options, save, load and quit. The game starts full screen; Alt+Enter switches to a
+window and back. Holding the right button and moving works on a
 touchpad as well.
 
 ## Files the game writes
@@ -45,6 +46,7 @@ change the environment; if sound is missing there, the log shows which `audio:` 
 |---|---|
 | `--resolution auto\|keep\|WxH` (`S4_RESOLUTION`) | The game's screen mode. `auto` (the default) picks the biggest standard widescreen mode that fits the desktop (4K on a 4K desktop, 1440p on a 1440p desktop, 1280x720 on a 1366x768 one), so 4K and ultrawide screens work out of the box. `keep` leaves the setting of the game folder alone (for its widescreen mode 4, the automatic size is used because the file does not store it). `800x600`, `1024x768` and `1280x1024` select the game's small modes; any other `WxH` from 800x600 to 7680x4320 (for example `1920x1080`, `2560x1440`, `3440x1440`, `3840x2160`, up to 8K) uses the widescreen mode. The choice is written to `Screenmode` in `Config/GameSettings.cfg` (1 to 4), which is where the game reads it |
 | `--scale pixelart\|linear\|nearest\|integer` (`S4_SCALE`) | How the picture is scaled to the window. `pixelart` (default): sharp pixels, smooth only at the edges between scales. `linear`: smooth. `nearest`: hard pixels at any scale. `integer`: hard pixels at whole-number scales only |
+| `--windowed` (`S4_WINDOWED`) | Start in a window instead of full screen. Alt+Enter switches at any time |
 
 The game itself has the modes 800x600, 1024x768 and 1280x1024, and a fourth, 1600x1200, which this project uses as the
 widescreen slot at any size: the lifter makes the translated GfxEngine read the width and height from two guest-memory
@@ -52,8 +54,8 @@ words (`--imm-from` in `tools/lift_all.sh`), and `s4play` writes the chosen size
 also changes the game's own size table in memory and adds the size to the DirectDraw modes it offers. The game's code is
 not changed and no re-translation is needed when the resolution changes. The engine draws any size with the layout of the
 1280x1024 mode, so a larger mode shows more of the map. The menus and videos stay at their own sizes and are scaled into
-the window. The window starts at the mode's size, reduced to fit the desktop; Alt+Enter toggles full screen. The
-software renderer is slower, most noticeably at 2560x1440 and above.
+the window. The game starts full screen; Alt+Enter switches to a window at the mode's size, reduced to fit the desktop.
+The software renderer is slower, most noticeably at 2560x1440 and above.
 
 ## Graphics
 
@@ -69,7 +71,7 @@ All optional; for debugging and for the scripted tests.
 | `S4_AUDIO_DUMP=file` | Write the mixer output (raw S16 stereo at the mixer rate) to a file instead of the sound device |
 | `SDL_VIDEODRIVER=wayland\|x11`, `SDL_AUDIODRIVER=…` | SDL's own switches for the window system and the sound system |
 | `S4_TITLE=text` | Window title (to tell two instances apart) |
-| `S4_VSYNC=1` | Present synchronised with the display (default: as soon as the game has a new picture) |
+| `S4_VSYNC=0\|1\|adaptive` | Presentation timing: `0` (default) shows each new picture as soon as it exists (lowest latency, tearing possible), `1` locks to the display's refresh rate, `adaptive` waits for the display but tears instead of stalling when a picture is late |
 | `S4_FONT=path.ttf` | TrueType font for GDI text (default: Liberation Sans, then DejaVu) |
 | `S4_D3D=0` | Use the game's software renderer instead of the GPU (default: GPU when an adapter exists) |
 | `S4_FPS=1` | Print frame statistics every second |

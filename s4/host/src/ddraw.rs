@@ -620,14 +620,14 @@ fn show(c: &Cpu, obj: u32) {
     if s.bpp != 16 {
         return;
     }
-    let mut pixels = Vec::with_capacity((s.w * s.h) as usize);
+    let mut pixels = Vec::with_capacity((s.w * s.h * 4) as usize);
     for y in 0..s.h {
         let row = c.mem.view(s.ptr + y * s.pitch, (s.w * 2) as usize);
-        pixels.extend(row.chunks_exact(2).map(|p| {
+        for p in row.chunks_exact(2) {
             let v = u16::from_le_bytes([p[0], p[1]]) as u32;
             let (r, g, b) = ((v >> 11) & 31, (v >> 5) & 63, v & 31);
-            ((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2)
-        }));
+            pixels.extend_from_slice(&[((r << 3 | r >> 2) as u8), ((g << 2 | g >> 4) as u8), ((b << 3 | b >> 2) as u8), 255]);
+        }
     }
     crate::present::publish(crate::present::Frame { w: s.w, h: s.h, pixels });
 }

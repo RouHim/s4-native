@@ -132,7 +132,71 @@ pub fn lift_function(img: &pe::Image, fun: &cfg::Function, lifted: &BTreeSet<u32
         blocks = em.out
     )
     .unwrap();
+    // Functions whose control flow cannot be mapped (a branch out of the lifted part, next to a lift gap)
+    // keep the address dispatch, so they are still lifted and callable.
+    let body = renumber_blocks(&body, fun.entry).unwrap_or(body);
     Ok((body, gaps))
+}
+
+/// Rewrites the `pc` state machine so that it matches dense block numbers instead of guest addresses.
+/// A match over sparse addresses compiles to a chain of comparisons (every guest branch paid for it);
+/// over `0..blocks` it is a jump table.
+fn renumber_blocks(body: &str, entry: u32) -> Result<String, Unsupported> {
+    use std::collections::HashMap;
+    let mut index: HashMap<u32, u32> = HashMap::new();
+    for line in body.lines() {
+        if let Some(rest) = line.strip_suffix(" => {") {
+            if let Ok(a) = u32::from_str_radix(rest.trim().trim_start_matches("0x"), 16) {
+                let n = index.len() as u32;
+                index.entry(a).or_insert(n);
+            }
+        }
+    }
+    if index.is_empty() {
+        return Ok(body.to_string());
+    }
+    let mut arms: Vec<(u32, u32)> = index.iter().map(|(&a, &i)| (a, i)).collect();
+    arms.sort_unstable();
+    let arms = arms.iter().map(|(a, i)| format!("{a:#x} => {i}, ")).collect::<String>();
+    let Some(&entry_index) = index.get(&entry) else { return Err(Unsupported(format!("entry {entry:#x} has no lifted block"))) };
+    let mut out = String::with_capacity(body.len() + body.len() / 8);
+    for line in body.lines() {
+        // A block arm is the guest address alone (`0x… => {`); a jump-table arm has the assignment on the same line.
+        if let Some(rest) = line.strip_suffix(" => {") {
+            if let Ok(a) = u32::from_str_radix(rest.trim().trim_start_matches("0x"), 16) {
+                out.push_str(&format!("{} => {{", index[&a]));
+                out.push('\n');
+                continue;
+            }
+        }
+        if line == "let mut pc: u32 = pc0;" {
+            // The entry is almost always the function's entry point: check it before the (rarely used) lookup.
+            out.push_str(&format!("let mut pc: u32 = if pc0 == {entry:#x} {{ {entry_index} }} else {{ match pc0 {{ {arms}_ => unreachable!(\"block {{pc0:#x}}\") }} }};"));
+            out.push('\n');
+            continue;
+        }
+        if line.contains("pc = j.target;") {
+            out.push_str(&line.replace("pc = j.target;", &format!("pc = match j.target {{ {arms}_ => unreachable!(\"block {{:#x}}\", j.target) }};")));
+            out.push('\n');
+            continue;
+        }
+        // Direct branches: the guest target address becomes its block number.
+        let mut rewritten = String::new();
+        let mut rest = line;
+        while let Some(at) = rest.find("pc = 0x") {
+            rewritten.push_str(&rest[..at]);
+            let after = &rest[at + 7..];
+            let Some(end) = after.find(';') else { return Err(Unsupported(format!("pc assignment without `;`: {line}"))); };
+            let addr = u32::from_str_radix(&after[..end], 16).map_err(|e| Unsupported(format!("pc assignment {line}: {e}")))?;
+            let Some(&i) = index.get(&addr) else { return Err(Unsupported(format!("jump to {addr:#x}, which has no lifted block"))); };
+            rewritten.push_str(&format!("pc = {i}"));
+            rest = &after[end..];
+        }
+        rewritten.push_str(rest);
+        out.push_str(&rewritten);
+        out.push('\n');
+    }
+    Ok(out)
 }
 
 /// A function body for one instruction, for the conformance tests: it loads
@@ -302,3 +366,39 @@ impl Em<'_> {
 const _: Option<ConditionCode> = None;
 const _: Option<OpKind> = None;
 const _: Option<Register> = None;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A function body in the shape the generator produces: two blocks and the `pc` state machine.
+    fn body() -> String {
+        "let mut pc: u32 = pc0;\n\
+         loop { match pc {\n\
+         0x1000 => {\n\
+         pc = 0x1008; continue; }\n\
+         0x1008 => {\n\
+         if fl.zf { pc = 0x1000; continue; }\n\
+         pc = 0x1008; continue; }\n\
+         _ => unreachable!(\"pc {pc:#x}\"),\n\
+         } }\n"
+            .into()
+    }
+
+    #[test]
+    fn block_addresses_become_dense_numbers() {
+        let out = renumber_blocks(&body(), 0x1000).unwrap();
+        assert!(out.contains("0 => {"), "{out}");
+        assert!(out.contains("1 => {"), "{out}");
+        assert!(out.contains("pc = 0;"), "{out}");
+        assert!(out.contains("pc = 1;"), "{out}");
+        assert!(!out.contains("pc = 0x"), "address branches left: {out}");
+        assert!(out.contains("if pc0 == 0x1000 { 0 }"), "entry shortcut: {out}");
+    }
+
+    #[test]
+    fn an_unmapped_target_keeps_address_dispatch() {
+        let src = body().replace("if fl.zf { pc = 0x1000; continue; }", "if fl.zf { pc = 0x2000; continue; }");
+        assert!(renumber_blocks(&src, 0x1000).is_err());
+    }
+}
