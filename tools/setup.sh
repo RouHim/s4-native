@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # First-run helper: from your copy of the game to a built, runnable program.
 #
-#   tools/setup.sh <game folder | GOG installer (setup_*.exe)> [--force] [--no-build] [--run]
+#   tools/setup.sh <game folder | GOG installer (setup_*.exe)> [--force] [--no-build] [--run] [--check]
 #
 # 1. unpacks the GOG installer with innoextract (only if you gave an installer),
 # 2. finds the game folder (the one with Exe/S4_Main.exe) and links it as extracted/s4,
@@ -10,29 +10,33 @@
 # 5. translates the game's code on this machine (tools/lift_all.sh),
 # 6. builds the program (about 20 minutes, ~16 GB RAM).
 #
+# --check stops after step 4 and changes nothing on disk (no symlink, no lift, no build).
+#
 # The game files are only read. Nothing translated or built here is meant to be shared: it contains
 # code derived from the game (see docs/LEGAL.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-src="" force=0 build=1 run=0
+src="" force=0 build=1 run=0 check=0
 for a in "$@"; do
     case "$a" in
         --force) force=1 ;;
         --no-build) build=0 ;;
         --run) run=1 ;;
-        -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+        --check) check=1 ;;
+        -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
         -*) echo "unknown option $a (see --help)" >&2; exit 2 ;;
         *) src="$a" ;;
     esac
 done
-[[ -n "$src" ]] || { sed -n '2,15p' "$0" >&2; exit 2; }
+[[ -n "$src" ]] || { sed -n '2,16p' "$0" >&2; exit 2; }
 say() { printf '\n== %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 # --- 1/2: find the game folder
 say "1/6 locating the game"
 if [[ -f "$src" ]]; then
+    (( check )) && die "--check does not unpack an installer: point it at the game folder (or run setup without --check)"
     command -v innoextract >/dev/null || die "$src is an installer: install innoextract first (Debian/Ubuntu: sudo apt install innoextract; Fedora: sudo dnf install innoextract)."
     mkdir -p extracted/gog
     if [[ -z "$(find extracted/gog -name S4_Main.exe -print -quit 2>/dev/null)" ]]; then
@@ -51,16 +55,18 @@ exe=$(find -L "$root" -maxdepth 4 -path '*/Exe/S4_Main.exe' -print -quit 2>/dev/
 [[ -n "$exe" ]] || die "no Exe/S4_Main.exe under $root: point this at the folder that contains S4.exe and Exe/ (for a GOG installer, the unpacked game may sit in an 'app' subfolder)."
 game=$(cd "$(dirname "$exe")/.." && pwd -P)
 echo "game folder: $game"
-mkdir -p extracted
-if [[ -L extracted/s4 || ! -e extracted/s4 ]]; then
-    ln -sfn "$game" extracted/s4
-elif [[ "$(cd extracted/s4 && pwd -P)" != "$game" ]]; then
-    die "extracted/s4 exists and is not a link to $game: move it away or remove it, then run this again."
+if (( ! check )); then
+    mkdir -p extracted
+    if [[ -L extracted/s4 || ! -e extracted/s4 ]]; then
+        ln -sfn "$game" extracted/s4
+    elif [[ "$(cd extracted/s4 && pwd -P)" != "$game" ]]; then
+        die "extracted/s4 exists and is not a link to $game: move it away or remove it, then run this again."
+    fi
 fi
 
 # --- 3: version check
 say "2/6 checking the version"
-if ! tools/check_game.sh extracted/s4; then
+if ! tools/check_game.sh "$game"; then
     (( force )) || die "unsupported version or incomplete files (add --force to try anyway: the lifter may work, but only GOG 2.50.1516 is tested)."
     echo "continuing because of --force"
 fi
@@ -78,6 +84,10 @@ free_gb=$(df -Pk . | awk 'NR==2 {printf "%d", $4/1048576}')
 (( free_gb >= 10 )) || echo "warning: only ${free_gb} GB free here; the build directory needs about 10 GB"
 (( ok )) || die "fix the missing requirements above and run this again."
 echo "ok (RAM ${mem_gb} GB, free disk ${free_gb} GB)"
+if (( check )); then
+    say "check ok"
+    exit 0
+fi
 
 # --- 5: translate
 say "4/6 translating the game's code (a few seconds to minutes)"

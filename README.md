@@ -82,6 +82,7 @@ processor itself. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/TES
 | `s4/x86`, `s4/x87` | Runtime for translated code: CPU state, memory, MMX, software x87 |
 | `s4/host` | Windows environment for the translated code (Win32, DirectDraw, GDI, Winsock, Miles, Bink support) |
 | `s4/play` | The program: window, input, audio, `S4_*` debugging switches |
+| `s4/launcher` | Optional iced launcher: detects the game, runs setup, launches `s4play` |
 | `s3/play`, `s3/lifted/*` | The Settlers III program and its generated crates (git-ignored sources) |
 | `s4/lifted/*` | Crates the lifter fills in locally (**git-ignored**; only their `Cargo.toml` is tracked) |
 | `s4/formats-clean` | Readers and writers for the game's file formats (WAV, PNG, archives, maps, sprites, …), a **clean-room** implementation: written from a specification and test vectors only; the process log and review are in that directory |

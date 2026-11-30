@@ -71,6 +71,31 @@ itself from the exports, entry point, direct calls, code pointers in data and th
 That fallback is good (98% of the list's functions in `S4_Main.exe`) but not complete, and a missing
 function shows up as `nothing lifted or implemented there` at run time.
 
+### The iced launcher (`s4launch`)
+
+The optional desktop launcher detects the game, runs `tools/setup.sh` with its output shown in the
+window, and starts `s4play` with the chosen resolution and scaling:
+
+```sh
+tools/build_launcher.sh
+target/$HOST/release/s4launch
+```
+
+It needs the same X11/Wayland libraries as any iced/winit program; the binary is dynamically linked to
+the system windowing libraries (winit loads them at run time, so a fully static binary cannot open a
+window). The launcher stores only the last resolution/scaling in `~/.config/s4-native/launcher.conf`;
+game and `s4play` paths are detected on every start and never written. Without a repository it still
+launches an installed `s4play` from `PATH`.
+
+Install it for the desktop (the icon in the repository is an original drawing; the window icon is read
+from the user's own game folder at run time):
+
+```sh
+install -Dm755 target/$HOST/release/s4launch ~/.local/bin/s4launch
+install -Dm644 s4/launcher/assets/s4launch.png ~/.local/share/icons/hicolor/128x128/apps/s4launch.png
+install -Dm644 s4/launcher/assets/s4launch.desktop ~/.local/share/applications/s4launch.desktop
+```
+
 ### Installing a launcher entry (Lutris)
 
 `tools/install_s4.sh` builds `s4play` and points an existing Lutris entry named *Settlers IV (decomp:
