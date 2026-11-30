@@ -91,10 +91,12 @@ Install it for the desktop (the icon in the repository is an original drawing; t
 from the user's own game folder at run time):
 
 ```sh
-install -Dm755 target/$HOST/release/s4launch ~/.local/bin/s4launch
-install -Dm644 s4/launcher/assets/s4launch.png ~/.local/share/icons/hicolor/128x128/apps/s4launch.png
-install -Dm644 s4/launcher/assets/s4launch.desktop ~/.local/share/applications/s4launch.desktop
+tools/install_launcher.sh                 # ~/.local, builds first
+PREFIX=/usr/local tools/install_launcher.sh --no-build
 ```
+
+The script installs `bin/s4launch`, the original `s4launch.png` icon and the `.desktop` entry under
+`PREFIX` (default `$HOME/.local`).
 
 ### Installing a launcher entry (Lutris)
 

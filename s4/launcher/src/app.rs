@@ -60,6 +60,7 @@ pub enum Message {
     Launch,
     Stop,
     Tick,
+    Activate,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -262,6 +263,10 @@ impl App {
                 self.stop();
                 Task::none()
             }
+            Message::Activate => {
+                let message = self.gate().message();
+                self.update(message)
+            }
             Message::Tick => {
                 self.tick();
                 Task::none()
@@ -441,7 +446,22 @@ impl App {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        iced::time::every(Duration::from_millis(100)).map(|_| Message::Tick)
+        Subscription::batch([
+            iced::time::every(Duration::from_millis(100)).map(|_| Message::Tick),
+            iced::event::listen_with(|event, status, _| {
+                if status != iced::event::Status::Ignored {
+                    return None;
+                }
+                match event {
+                    iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                        key,
+                        repeat,
+                        ..
+                    }) if is_activation(&key, repeat) => Some(Message::Activate),
+                    _ => None,
+                }
+            }),
+        ])
     }
 
     fn path_changed(&mut self) {
@@ -1153,6 +1173,16 @@ impl App {
     }
 }
 
+fn is_activation(key: &iced::keyboard::Key, repeat: bool) -> bool {
+    !repeat
+        && matches!(
+            key,
+            iced::keyboard::Key::Named(
+                iced::keyboard::key::Named::Enter | iced::keyboard::key::Named::Space
+            )
+        )
+}
+
 fn tint(tone: Tone) -> impl Fn(&Theme) -> text::Style {
     move |_| text::Style {
         color: Some(tone.color()),
@@ -1334,4 +1364,19 @@ pub fn window_icon(detection: &detect::Detection) -> Option<iced::window::Icon> 
         .map(icon::with_badge)
         .or_else(|| icon::fallback().ok())?;
     iced::window::icon::from_rgba(image.rgba, image.width, image.height).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::keyboard::Key;
+    use iced::keyboard::key::Named;
+
+    #[test]
+    fn enter_and_space_activate_the_seal() {
+        assert!(is_activation(&Key::Named(Named::Enter), false));
+        assert!(is_activation(&Key::Named(Named::Space), false));
+        assert!(!is_activation(&Key::Named(Named::Enter), true));
+        assert!(!is_activation(&Key::Character("x".into()), false));
+    }
 }
