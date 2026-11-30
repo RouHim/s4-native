@@ -414,12 +414,12 @@ impl App {
         .spacing(16)
         .align_y(Alignment::Center);
 
-        container(
+        let board = container(
             column![
                 header,
-                rule::horizontal(1).style(theme::rule),
+                rule::horizontal(2).style(theme::rule),
                 body,
-                rule::horizontal(1).style(theme::rule),
+                rule::horizontal(2).style(theme::rule),
                 footer
             ]
             .spacing(10),
@@ -427,8 +427,17 @@ impl App {
         .padding(16)
         .width(Length::Fill)
         .height(Length::Fill)
-        .style(theme::app_shell)
-        .into()
+        .max_width(1000.0)
+        .max_height(720.0)
+        .style(theme::app_shell);
+
+        container(board)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .style(theme::backdrop)
+            .into()
     }
 
     pub fn subscription(&self) -> Subscription<Message> {

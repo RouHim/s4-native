@@ -41,6 +41,13 @@ pub fn settlers() -> Theme {
     )
 }
 
+pub fn backdrop(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(BASALT)),
+        ..container::Style::default()
+    }
+}
+
 pub fn app_shell(_theme: &Theme) -> container::Style {
     container::Style {
         background: Some(Background::Gradient(Gradient::Linear(
