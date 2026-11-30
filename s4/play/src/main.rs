@@ -783,6 +783,12 @@ fn install_exit_timer() {
     let Some(secs) = std::env::var("S4_EXIT_AFTER").ok().and_then(|s| s.parse::<f32>().ok()) else { return };
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs_f32(secs));
+        // The timer can run before the game has created its window: a close request posted to
+        // hwnd 0 is lost, and a one-shot timer would never ask again.
+        let start = std::time::Instant::now();
+        while user32::main_window() == 0 && start.elapsed() < std::time::Duration::from_secs(30) {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
         unsafe {
             let mut ev = std::mem::MaybeUninit::<SDL_Event>::zeroed();
             (*ev.as_mut_ptr()).r#type = SDL_EVENT_QUIT.0;
