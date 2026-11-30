@@ -12,6 +12,7 @@ pub mod dsound;
 pub mod compat;
 pub mod gil;
 pub mod ddraw;
+pub mod fasthash;
 pub mod fs;
 pub mod gdi;
 pub mod handles;
@@ -134,7 +135,13 @@ pub struct World {
     pub modules: Vec<Module>,
     /// Imports nobody implemented, by magic index.
     missing: HashMap<u32, String>,
+    /// The lifted module each dispatcher belongs to (matched against the loaded image names).
+    named: Vec<(&'static str, Dispatch)>,
 }
+
+/// The address range of each loaded lifted module with its dispatcher, sorted by range; filled once
+/// the images are loaded. A guest call then checks its own module, not every dispatcher's match.
+static RANGES: std::sync::OnceLock<Vec<(u32, u32, Dispatch)>> = std::sync::OnceLock::new();
 
 static SHIMS: std::sync::RwLock<Vec<Shim>> = std::sync::RwLock::new(Vec::new());
 
@@ -158,6 +165,7 @@ pub fn new_cpu(stack_top: u32) -> Cpu {
     let p = PROCESS.get().expect("no process");
     let mut cpu = Cpu::new(p.mem, stack_top);
     cpu.dispatchers = p.dispatchers.clone();
+    cpu.ranges = RANGES.get().cloned().unwrap_or_default();
     cpu.fallback = shim_entry;
     // S4_FPU_CW=<hex>: initial x87 control word (Windows starts threads with 0x27f).
     if let Some(v) = std::env::var("S4_FPU_CW").ok().and_then(|v| u16::from_str_radix(v.trim_start_matches("0x"), 16).ok()) {
@@ -181,20 +189,33 @@ fn reserve() -> usize {
 const STACK_TOP: u32 = 0x7ff0_0000;
 
 impl World {
-    pub fn new(dispatchers: &[Dispatch]) -> World {
+    pub fn new(dispatchers: &[(&'static str, Dispatch)]) -> World {
         let base = reserve();
         let mem = Mem { base };
         // The imports (a third of all calls) are checked before the lifted modules: otherwise every
         // Direct3D/DirectDraw call runs through every module's dispatch first.
         let mut all = Vec::with_capacity(dispatchers.len() + 1);
         all.push(shim_dispatch as Dispatch);
-        all.extend_from_slice(dispatchers);
+        all.extend(dispatchers.iter().map(|&(_, d)| d));
         let _ = PROCESS.set(Process { mem, dispatchers: all });
         let mut cpu = new_cpu(STACK_TOP);
         cpu.fs_w32(0x18, 0); // TEB self pointer is set by the thread table
-        let mut w = World { cpu, modules: Vec::new(), missing: HashMap::new() };
+        let mut w = World { cpu, modules: Vec::new(), missing: HashMap::new(), named: dispatchers.to_vec() };
         heap::init();
         w
+    }
+
+    /// Gives every loaded lifted module its address range, so `Cpu::call` goes to that module's
+    /// dispatcher directly. Call once after the images are loaded and before guest code runs.
+    pub fn build_dispatch_ranges(&mut self) {
+        let mut ranges = Vec::new();
+        for m in &self.modules {
+            if let Some(&(_, d)) = self.named.iter().find(|(name, _)| m.name.eq_ignore_ascii_case(name)) {
+                ranges.push((m.base, m.base.wrapping_add(m.size.saturating_sub(1)), d));
+            }
+        }
+        ranges.sort_unstable_by_key(|&(lo, _, _)| lo);
+        self.cpu.ranges = RANGES.get_or_init(move || ranges).clone();
     }
 
     pub fn mem(&self) -> Mem {

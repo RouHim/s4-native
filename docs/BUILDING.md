@@ -71,6 +71,18 @@ itself from the exports, entry point, direct calls, code pointers in data and th
 That fallback is good (98% of the list's functions in `S4_Main.exe`) but not complete, and a missing
 function shows up as `nothing lifted or implemented there` at run time.
 
+### Profile-guided build
+
+`tools/pgo.sh` builds a faster `s4play` for this machine's copy of the game: it instruments the code,
+plays a scripted match on the private display (`tools/headless.sh`), and rebuilds with the recorded
+profile. The profile only records which branches the game takes, so the binary stays generic x86-64;
+regenerate it after changing the lifter or the runtime. It needs `llvm-profdata` (package `llvm`).
+
+```sh
+tools/pgo.sh extracted/s4
+target-pgo/$HOST/release/s4play extracted/s4
+```
+
 ### The iced launcher (`s4launch`)
 
 The optional desktop launcher detects the game, runs `tools/setup.sh` with its output shown in the

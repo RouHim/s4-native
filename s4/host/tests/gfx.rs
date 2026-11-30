@@ -35,7 +35,7 @@ fn draws_the_reference_frame() {
         eprintln!("no reference frame (run tools/gfxref first); skipping");
         return;
     };
-    let mut w = World::new(&[lifted_gfxengine::dispatch]);
+    let mut w = World::new(&[("GfxEngine", lifted_gfxengine::dispatch)]);
     let bytes = std::fs::read(exe_dir().join("GfxEngine.dll")).unwrap();
     let m = w.load("GfxEngine", &bytes);
     s4_host::fs::init(&game_dir(), &std::env::temp_dir().join("s4-host-test"));

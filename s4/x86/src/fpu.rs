@@ -46,6 +46,7 @@ pub struct Fpu {
 }
 
 impl Default for Fpu {
+    #[inline]
     fn default() -> Fpu {
         Fpu::new()
     }
@@ -53,48 +54,58 @@ impl Default for Fpu {
 
 impl Fpu {
     /// State after `fninit` (control word 0x037f; threads start with 0x027f).
+    #[inline]
     pub fn new() -> Fpu {
         Fpu { reg: [[0; 10]; 8], dec: [Value::ZERO; 8], raw_ok: 0xff, dec_ok: 0xff, top: 0, empty: 0xff, sw: 0, cw: 0x027f }
     }
 
+    #[inline]
     pub fn control(&self) -> Control {
         Control::from_word(self.cw)
     }
 
+    #[inline]
     pub fn rounding(&self) -> Rounding {
         self.control().rounding
     }
 
     /// The status word with TOP.
+    #[inline]
     pub fn status(&self) -> u16 {
         (self.sw & !0x3800) | (self.top as u16) << 11
     }
 
+    #[inline]
     pub fn set_status(&mut self, w: u16) {
         self.sw = w & !0x3800;
         self.top = (w >> 11 & 7) as u8;
     }
 
+    #[inline]
     fn phys(&self, i: usize) -> usize {
         (self.top as usize + i) & 7
     }
 
+    #[inline]
     fn set_cc(&mut self, c0: bool, c1: bool, c2: bool, c3: bool) {
         self.sw = (self.sw & !CC) | if c0 { C0 } else { 0 } | if c1 { C1 } else { 0 } | if c2 { C2 } else { 0 } | if c3 { C3 } else { 0 };
     }
 
     /// Register `p` (physical) as bytes, without changing what is cached.
+    #[inline]
     pub fn reg_bytes(&self, p: usize) -> [u8; 10] {
         if self.raw_ok >> p & 1 != 0 { self.reg[p] } else { self.dec[p].to_tbyte() }
     }
 
     /// Sets register `p` (physical) from bytes.
+    #[inline]
     pub fn set_reg_bytes(&mut self, p: usize, b: [u8; 10]) {
         self.reg[p] = b;
         self.raw_ok |= 1 << p;
         self.dec_ok &= !(1 << p);
     }
 
+    #[inline]
     fn value_of(&mut self, p: usize) -> Value {
         if self.dec_ok >> p & 1 == 0 {
             self.dec[p] = Value::from_tbyte(self.reg[p]);
@@ -103,6 +114,7 @@ impl Fpu {
         self.dec[p]
     }
 
+    #[inline]
     fn put_value(&mut self, p: usize, v: Value) {
         self.dec[p] = v;
         self.dec_ok |= 1 << p;
@@ -111,6 +123,7 @@ impl Fpu {
 
     /// ST(i); an empty register is a stack underflow: invalid-operation and
     /// stack-fault flags, C1 cleared, the real indefinite as the value.
+    #[inline]
     pub fn st(&mut self, i: usize) -> Value {
         let p = self.phys(i);
         if self.empty >> p & 1 != 0 {
@@ -121,12 +134,14 @@ impl Fpu {
     }
 
     /// Writes ST(i) (the register becomes valid).
+    #[inline]
     pub fn set_st(&mut self, i: usize, v: Value) {
         let p = self.phys(i);
         self.put_value(p, v);
         self.empty &= !(1 << p);
     }
 
+    #[inline]
     pub fn push(&mut self, v: Value) {
         self.top = self.top.wrapping_sub(1) & 7;
         let p = self.top as usize;
@@ -141,6 +156,7 @@ impl Fpu {
         self.empty &= !(1 << p);
     }
 
+    #[inline]
     pub fn pop(&mut self) {
         let p = self.top as usize;
         if self.empty >> p & 1 != 0 {
@@ -151,28 +167,34 @@ impl Fpu {
     }
 
     /// `fld st(i)`.
+    #[inline]
     pub fn fld_st(&mut self, i: usize) {
         let v = self.st(i);
         self.push(v);
     }
 
+    #[inline]
     pub fn fld_f32(&mut self, bits: u32) {
         self.push(Value::from_f32(f32::from_bits(bits)));
     }
 
+    #[inline]
     pub fn fld_f64(&mut self, bits: u64) {
         self.push(Value::from_f64(f64::from_bits(bits)));
     }
 
+    #[inline]
     pub fn fld_f80(&mut self, bytes: [u8; 10]) {
         self.push(Value::from_tbyte(bytes));
     }
 
+    #[inline]
     pub fn fild(&mut self, v: i64) {
         self.push(Value::from_i64(v));
     }
 
     /// `fst`/`fstp` to a float; the bits to store.
+    #[inline]
     pub fn fst_f32(&mut self, pop: bool) -> u32 {
         let v = self.st(0);
         Value::clear_status();
@@ -184,6 +206,7 @@ impl Fpu {
         r
     }
 
+    #[inline]
     pub fn fst_f64(&mut self, pop: bool) -> u64 {
         let v = self.st(0);
         Value::clear_status();
@@ -195,6 +218,7 @@ impl Fpu {
         r
     }
 
+    #[inline]
     pub fn fst_f80(&mut self, pop: bool) -> [u8; 10] {
         let r = self.st(0).to_tbyte();
         if pop {
@@ -204,6 +228,7 @@ impl Fpu {
     }
 
     /// `fst st(i)` / `fstp st(i)`.
+    #[inline]
     pub fn fst_st(&mut self, i: usize, pop: bool) {
         let v = self.st(0);
         self.sw &= !C1;
@@ -214,6 +239,7 @@ impl Fpu {
     }
 
     /// `fist`/`fistp` with the control word's rounding; `bits` 16, 32 or 64.
+    #[inline]
     pub fn fist(&mut self, bits: u32, pop: bool) -> i64 {
         let v = self.st(0);
         let r = self.rounding();
@@ -221,11 +247,13 @@ impl Fpu {
     }
 
     /// `fisttp`: truncating.
+    #[inline]
     pub fn fisttp(&mut self, bits: u32, pop: bool) -> i64 {
         let v = self.st(0);
         self.store_int(v, bits, Rounding::Chop, pop)
     }
 
+    #[inline]
     fn store_int(&mut self, v: Value, bits: u32, mode: Rounding, pop: bool) -> i64 {
         Value::clear_status();
         let r = match bits {
@@ -245,6 +273,7 @@ impl Fpu {
 
     /// Applies the rounding status of the operation just done: C1 says the
     /// result was rounded up, PE (sticky) that it was inexact.
+    #[inline]
     fn finish(&mut self) {
         let st = Value::status();
         if st.zero_divide {
@@ -257,6 +286,7 @@ impl Fpu {
         self.sw = (self.sw & !C1) | if st.up { C1 } else { 0 } | if st.inexact { PE } else { 0 };
     }
 
+    #[inline]
     fn apply(op: Arith, dst: Value, src: Value, c: Control) -> Value {
         match op {
             Arith::Add => dst.add(src, c),
@@ -270,6 +300,7 @@ impl Fpu {
 
     /// `op st(d), st(s)` (with `pop` the `...p` forms: result in ST(d), then
     /// ST(0) is popped).
+    #[inline]
     pub fn op_st(&mut self, op: Arith, d: usize, s: usize, pop: bool) {
         let (dv, sv) = (self.st(d), self.st(s));
         Value::clear_status();
@@ -282,6 +313,7 @@ impl Fpu {
     }
 
     /// `op st(0), value` for the memory forms (`value` already converted).
+    #[inline]
     pub fn op_val(&mut self, op: Arith, v: Value) {
         let dv = self.st(0);
         Value::clear_status();
@@ -290,6 +322,7 @@ impl Fpu {
         self.set_st(0, r);
     }
 
+    #[inline]
     pub fn xch(&mut self, i: usize) {
         let (a, b) = (self.phys(0), self.phys(i));
         let (ea, eb) = (self.empty >> a & 1 != 0, self.empty >> b & 1 != 0);
@@ -301,6 +334,7 @@ impl Fpu {
         self.set_st(i, va);
     }
 
+    #[inline]
     pub fn chs(&mut self) {
         if self.empty >> self.phys(0) & 1 != 0 {
             self.sw = (self.sw | IE | SF) & !C1;
@@ -312,6 +346,7 @@ impl Fpu {
         self.set_st(0, v.neg());
     }
 
+    #[inline]
     pub fn sqrt(&mut self) {
         let v = self.st(0);
         Value::clear_status();
@@ -321,6 +356,7 @@ impl Fpu {
     }
 
     /// `fyl2x` / `fyl2xp1`: ST(1) = ST(1) * log2(ST(0) [+ 1]), pop.
+    #[inline]
     pub fn fyl2x(&mut self, plus_one: bool) {
         let (x, y) = (self.st(0), self.st(1));
         Value::clear_status();
@@ -332,6 +368,7 @@ impl Fpu {
     }
 
     /// `f2xm1`.
+    #[inline]
     pub fn f2xm1(&mut self) {
         let x = self.st(0);
         Value::clear_status();
@@ -341,6 +378,7 @@ impl Fpu {
     }
 
     /// `fsin` (0), `fcos` (1), `fptan` (2: pushes 1.0).
+    #[inline]
     pub fn sincos(&mut self, which: u8) {
         let x = self.st(0);
         Value::clear_status();
@@ -362,6 +400,7 @@ impl Fpu {
     }
 
     /// `fpatan`: ST(1) = atan2(ST(1), ST(0)), pop.
+    #[inline]
     pub fn fpatan(&mut self) {
         let (x, y) = (self.st(0), self.st(1));
         Value::clear_status();
@@ -371,6 +410,7 @@ impl Fpu {
         self.pop();
     }
 
+    #[inline]
     pub fn frndint(&mut self) {
         let x = self.st(0);
         Value::clear_status();
@@ -380,6 +420,7 @@ impl Fpu {
     }
 
     /// `fscale`.
+    #[inline]
     pub fn fscale(&mut self) {
         let (x, n) = (self.st(0), self.st(1));
         Value::clear_status();
@@ -389,6 +430,7 @@ impl Fpu {
     }
 
     /// `fprem` / `fprem1`.
+    #[inline]
     pub fn fprem(&mut self, ieee: bool) {
         let (x, y) = (self.st(0), self.st(1));
         Value::clear_status();
@@ -402,6 +444,7 @@ impl Fpu {
         }
     }
 
+    #[inline]
     pub fn abs(&mut self) {
         if self.empty >> self.phys(0) & 1 != 0 {
             self.sw = (self.sw | IE | SF) & !C1;
@@ -415,12 +458,14 @@ impl Fpu {
 
     /// Loads a constant (`fld1`, `fldz`, `fldpi`...), rounded as the
     /// control word's rounding demands.
+    #[inline]
     pub fn fld_const(&mut self, k: s4_x87::Constant) {
         let r = self.rounding();
         self.push(Value::constant(k, r));
     }
 
     /// `fcom`/`fucom` family: compare ST(0) with `other`; the caller pops.
+    #[inline]
     pub fn compare(&mut self, other: Value, ordered: bool) {
         let a = self.st(0);
         let cmp = a.compare(other);
@@ -436,6 +481,7 @@ impl Fpu {
         self.set_cc(c0, false, c2, c3);
     }
 
+    #[inline]
     pub fn compare_st(&mut self, i: usize, ordered: bool, pops: u32) {
         let o = self.st(i);
         self.compare(o, ordered);
@@ -445,11 +491,13 @@ impl Fpu {
     }
 
     /// `ftst`.
+    #[inline]
     pub fn test(&mut self) {
         self.compare(Value::ZERO, true);
     }
 
     /// `fxam`.
+    #[inline]
     pub fn examine(&mut self) {
         let p = self.phys(0);
         if self.empty >> p & 1 != 0 {
@@ -463,17 +511,20 @@ impl Fpu {
         self.set_cc(c0, neg, c2, c3);
     }
 
+    #[inline]
     pub fn load_cw(&mut self, w: u16) {
         // Bits 15-13 and 7 read as 0, bit 6 as 1.
         self.cw = (w & 0x1f3f) | 0x40;
     }
 
     /// `fnclex`.
+    #[inline]
     pub fn clear_exceptions(&mut self) {
         self.sw &= !0x80ff;
     }
 
     /// `fninit`.
+    #[inline]
     pub fn init(&mut self) {
         self.cw = 0x037f;
         self.sw = 0;
@@ -481,22 +532,26 @@ impl Fpu {
         self.empty = 0xff;
     }
 
+    #[inline]
     pub fn free(&mut self, i: usize) {
         let p = self.phys(i);
         self.empty |= 1 << p;
     }
 
+    #[inline]
     pub fn decstp(&mut self) {
         self.top = self.top.wrapping_sub(1) & 7;
         self.sw &= !C1;
     }
 
+    #[inline]
     pub fn incstp(&mut self) {
         self.top = (self.top + 1) & 7;
         self.sw &= !C1;
     }
 
     /// Tag word as `fnstenv` stores it (2 bits per physical register).
+    #[inline]
     pub fn tag_word(&self) -> u16 {
         let mut w = 0u16;
         for p in 0..8 {
@@ -521,6 +576,7 @@ impl Fpu {
     }
 
     /// `fnstenv` (32-bit operand size): control, status and tag words; the pointers read as 0.
+    #[inline]
     pub fn store_env(&mut self, mem: crate::mem::Mem, ea: u32) {
         mem.w32(ea, self.cw as u32);
         mem.w32(ea + 4, self.status() as u32);
@@ -533,6 +589,7 @@ impl Fpu {
     }
 
     /// `fldenv`.
+    #[inline]
     pub fn load_env(&mut self, mem: crate::mem::Mem, ea: u32) {
         self.load_cw(mem.r32(ea) as u16);
         self.set_status(mem.r32(ea + 4) as u16);
@@ -546,6 +603,7 @@ impl Fpu {
     }
 
     /// `fnsave`: environment, then ST(0)..ST(7) as 80-bit values, then `fninit`.
+    #[inline]
     pub fn save_state(&mut self, mem: crate::mem::Mem, ea: u32) {
         let (cw, sw, tw) = (self.cw, self.status(), self.tag_word());
         mem.w32(ea, cw as u32);
@@ -564,6 +622,7 @@ impl Fpu {
     }
 
     /// `frstor`.
+    #[inline]
     pub fn restore_state(&mut self, mem: crate::mem::Mem, ea: u32) {
         self.load_env(mem, ea);
         for i in 0..8 {

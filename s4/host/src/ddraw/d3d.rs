@@ -172,13 +172,13 @@ enum Backend {
 
 thread_local! {
     static GPU: RefCell<Backend> = const { RefCell::new(Backend::Untried) };
-    static DEVICES: RefCell<HashMap<u32, Device>> = RefCell::new(HashMap::new());
+    static DEVICES: RefCell<FastMap<u32, Device>> = RefCell::new(FastMap::default());
     /// Guest texture surface -> its GPU copy.
-    static TEXTURES: RefCell<HashMap<u32, GpuTexture>> = RefCell::new(HashMap::new());
+    static TEXTURES: RefCell<FastMap<u32, GpuTexture>> = RefCell::new(FastMap::default());
     /// Guest surface -> the copy of its picture on the GPU.
-    static RES: RefCell<HashMap<u32, Resident>> = RefCell::new(HashMap::new());
+    static RES: RefCell<FastMap<u32, Resident>> = RefCell::new(FastMap::default());
     /// Surfaces that are only sources of blits: (GPU texture, surface version, colour key used) per guest surface.
-    static BLIT_SOURCES: RefCell<HashMap<u32, (TextureId, u64, Option<(u32, u32)>, (u32, u32))>> = RefCell::new(HashMap::new());
+    static BLIT_SOURCES: RefCell<FastMap<u32, (TextureId, u64, Option<(u32, u32)>, (u32, u32))>> = RefCell::new(FastMap::default());
 }
 
 struct GpuTexture {

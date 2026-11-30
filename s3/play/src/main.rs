@@ -764,7 +764,7 @@ fn main() {
         .name("guest-main".into())
         .stack_size(256 << 20)
         .spawn(move || {
-            let mut w = s4_host::World::new(&[lifted_s3main::dispatch, lifted_ir50::dispatch]);
+            let mut w = s4_host::World::new(&[("S3.EXE", lifted_s3main::dispatch), ("ir50_32.dll", lifted_ir50::dispatch)]);
             let data = std::env::var("XDG_DATA_HOME").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/tmp".into())).join(".local/share")).join("s3-native");
             s4_host::user32::activation_messages(true);
             // The game asks for a bold "MS Sans Serif" (a thin bitmap font): the regular weight of a TrueType face is closer.
@@ -786,6 +786,7 @@ fn main() {
                 Err(e) => eprintln!("ir50_32.dll: {e} (movies are skipped)"),
             }
             w.link();
+            w.build_dispatch_ranges();
             if std::env::var_os("S4_MISSING").is_some() {
                 for m in w.missing() {
                     eprintln!("missing import: {m}");

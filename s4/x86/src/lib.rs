@@ -52,6 +52,10 @@ pub struct Cpu {
     /// Calls to addresses without lifted code: dispatchers of loaded lifted
     /// modules, tried in order.
     pub dispatchers: Vec<Dispatch>,
+    /// The address range of each loaded lifted module with its dispatcher,
+    /// sorted by range: a call inside one goes to that module directly instead
+    /// of trying every dispatcher's match.
+    pub ranges: Vec<(u32, u32, Dispatch)>,
     /// Last resort for calls nobody lifted (imports; the native bridge).
     pub fallback: fn(&mut Cpu, u32),
     /// The time-stamp counter `rdtsc` reads (advances deterministically).
@@ -78,6 +82,7 @@ impl Cpu {
             mm: [0; 8],
             fs: vec![0; 0x1000],
             dispatchers: Vec::new(),
+            ranges: Vec::new(),
             fallback: |_, addr| panic!("call to {addr:#x}: nothing lifted or bridged there"),
             tsc: 0,
         }
@@ -85,14 +90,36 @@ impl Cpu {
 
     /// Calls the code at `addr` (the return address is on the stack):
     /// lifted code if any module has it, else the fallback.
+    #[inline]
     pub fn call(&mut self, addr: u32) {
-        for i in 0..self.dispatchers.len() {
+        // The first dispatcher is the imports': a large share of all calls, and a single range check.
+        if let Some(&d) = self.dispatchers.first() {
+            if d(self, addr) {
+                return;
+            }
+        }
+        if self.dispatch_in_module(addr) {
+            return;
+        }
+        for i in 1..self.dispatchers.len() {
             let d = self.dispatchers[i];
             if d(self, addr) {
                 return;
             }
         }
         (self.fallback)(self, addr);
+    }
+
+    /// Handles `addr` through the dispatcher of the module whose image contains it; false when
+    /// no range contains it or that dispatcher does not know the address.
+    #[inline]
+    fn dispatch_in_module(&mut self, addr: u32) -> bool {
+        let i = self.ranges.partition_point(|r| r.0 <= addr);
+        if i == 0 {
+            return false;
+        }
+        let (_, hi, d) = self.ranges[i - 1];
+        addr <= hi && d(self, addr)
     }
 
     /// `rdtsc`: a counter that advances by a fixed step per read.
@@ -115,6 +142,9 @@ impl Cpu {
     /// tail call of a thunk, or (for the lifted function that has `addr` as a
     /// block) a jump into its own body from deeper in the stack.
     pub fn tail_jump(&mut self, addr: u32) {
+        if self.dispatch_in_module(addr) {
+            return;
+        }
         for i in 0..self.dispatchers.len() {
             let d = self.dispatchers[i];
             if d(self, addr) {
