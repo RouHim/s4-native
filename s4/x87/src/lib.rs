@@ -10,6 +10,12 @@
 //! Infinities and the default NaN ("real indefinite") come out of division by
 //! zero and invalid operations as on the FPU (exceptions are masked in the
 //! game); NaN payloads and denormal extended values are not modelled.
+//!
+//! The value operations are `#[inline]`: the processor model (`s4-x86`) and
+//! the lifted code call them in the engine's per-object loops, and inlining
+//! lets the compiler specialize the conversions (e.g. `fstp dword`) with the
+//! control word known at the call site. At 4K that took the x87 from a
+//! quarter of the guest's CPU time to a fifth.
 
 /// Control word bits 10-11.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -43,6 +49,7 @@ impl Control {
     pub const CHOP: Control = Control { rounding: Rounding::Chop, precision: Precision::P53 };
 
     /// From a control word (exception masks are ignored).
+    #[inline]
     pub fn from_word(word: u16) -> Control {
         Control {
             rounding: match word >> 10 & 3 {
@@ -60,6 +67,7 @@ impl Control {
     }
 
     /// The control word with all exceptions masked.
+    #[inline]
     pub fn word(self) -> u16 {
         let rc = match self.rounding {
             Rounding::Nearest => 0,
@@ -75,6 +83,7 @@ impl Control {
         0x007f | pc << 8 | rc << 10
     }
 
+    #[inline]
     fn bits(self) -> u32 {
         match self.precision {
             Precision::P24 => 24,
@@ -114,22 +123,26 @@ thread_local! {
     static LAST: core::cell::Cell<Status> = const { core::cell::Cell::new(Status { inexact: false, up: false, invalid: false, zero_divide: false }) };
 }
 
+#[inline]
 fn record_status(inexact: bool, up: bool) {
     LAST.with(|l| l.set(Status { inexact, up, invalid: false, zero_divide: false }));
 }
 
 /// The operation was invalid (the masked response is returned).
+#[inline]
 pub fn record_invalid() {
     LAST.with(|l| l.set(Status { inexact: false, up: false, invalid: true, zero_divide: false }));
 }
 
 impl Value {
     /// Forgets the status of earlier operations.
+    #[inline]
     pub fn clear_status() {
         LAST.with(|l| l.set(Status::default()));
     }
 
     /// The rounding status of the operation since [`Value::clear_status`].
+    #[inline]
     pub fn status() -> Status {
         LAST.with(|l| l.get())
     }
@@ -140,6 +153,7 @@ mod trans;
 
 /// Right shift of `m` by `shift` bits (at least 1), rounded by `mode`;
 /// `sticky` stands for a nonzero fraction below the least significant bit.
+#[inline]
 fn shift_round(m: u128, shift: u32, sticky: bool, neg: bool, mode: Rounding) -> u128 {
     debug_assert!(shift >= 1);
     let (kept, rem_nonzero, above, tie) = if shift > 128 {
@@ -157,6 +171,7 @@ fn shift_round(m: u128, shift: u32, sticky: bool, neg: bool, mode: Rounding) -> 
     kept + up as u128
 }
 
+#[inline]
 fn shift_round_up(mode: Rounding, above: bool, tie: bool, sticky: bool, kept: u128, neg: bool, inexact: bool) -> bool {
     match mode {
         Rounding::Nearest => above || (tie && (sticky || kept & 1 == 1)),
@@ -169,28 +184,34 @@ fn shift_round_up(mode: Rounding, above: bool, tie: bool, sticky: bool, kept: u1
 impl Value {
     pub const ZERO: Value = Value { neg: false, mant: 0, exp: 0 };
 
+    #[inline]
     fn is_zero(self) -> bool {
         self.mant == 0 && self.exp == 0
     }
 
+    #[inline]
     fn is_inf(self) -> bool {
         self.mant == 0 && self.exp == INF
     }
 
+    #[inline]
     fn is_nan(self) -> bool {
         self.exp == NAN
     }
 
+    #[inline]
     fn zero(neg: bool) -> Value {
         Value { neg, mant: 0, exp: 0 }
     }
 
+    #[inline]
     fn inf(neg: bool) -> Value {
         Value { neg, mant: 0, exp: INF }
     }
 
     /// The "real indefinite" NaN the FPU makes for invalid operations.
     /// The indefinite NaN as the result of an invalid operation.
+    #[inline]
     fn invalid() -> Value {
         record_invalid();
         Value::INDEFINITE
@@ -200,6 +221,7 @@ impl Value {
 
     /// The NaN an operation with NaN operand(s) returns: a signaling NaN is
     /// quieted, and of two NaNs the one with the larger significand wins.
+    #[inline]
     fn nan_pick(a: Value, b: Value) -> Value {
         let q = |v: Value| if v.is_nan() { Value { mant: v.mant | 1 << 62, ..v } } else { v };
         if a.is_signaling_nan() || b.is_signaling_nan() {
@@ -216,6 +238,7 @@ impl Value {
     }
 
     /// Normalizes `m * 2^exp` for a 128-bit `m` (nonzero) that fits in 64 significant bits after shifting.
+    #[inline]
     fn normalized_u128(neg: bool, m: u128, exp: i32) -> Value {
         let lz = m.leading_zeros();
         let (top, e) = (m << lz, exp - lz as i32 + 64);
@@ -224,15 +247,18 @@ impl Value {
     }
 
     /// Normalizes `mant * 2^exp` (mant nonzero).
+    #[inline]
     fn normalized(neg: bool, mant: u64, exp: i32) -> Value {
         let lz = mant.leading_zeros();
         Value { neg, mant: mant << lz, exp: exp - lz as i32 }
     }
 
+    #[inline]
     pub fn from_i32(v: i32) -> Value {
         Value::from_i64(v as i64)
     }
 
+    #[inline]
     pub fn from_i64(v: i64) -> Value {
         if v == 0 {
             return Value::ZERO;
@@ -240,6 +266,7 @@ impl Value {
         Value::normalized(v < 0, v.unsigned_abs(), 0)
     }
 
+    #[inline]
     pub fn from_f32(v: f32) -> Value {
         let bits = v.to_bits();
         let (neg, e, frac) = (bits >> 31 != 0, (bits >> 23 & 0xff) as i32, (bits & 0x7f_ffff) as u64);
@@ -252,6 +279,7 @@ impl Value {
         }
     }
 
+    #[inline]
     pub fn from_f64(v: f64) -> Value {
         let bits = v.to_bits();
         let (neg, e, frac) = (bits >> 63 != 0, (bits >> 52 & 0x7ff) as i32, bits & ((1 << 52) - 1));
@@ -266,6 +294,7 @@ impl Value {
 
     /// From the 80-bit memory format (`fld tbyte`): 64-bit significand, then
     /// sign and 15-bit biased exponent.
+    #[inline]
     pub fn from_tbyte(bytes: [u8; 10]) -> Value {
         let mant = u64::from_le_bytes(bytes[..8].try_into().unwrap());
         let se = u16::from_le_bytes([bytes[8], bytes[9]]);
@@ -282,6 +311,7 @@ impl Value {
     }
 
     /// The 80-bit memory format (`fstp tbyte`).
+    #[inline]
     pub fn to_tbyte(self) -> [u8; 10] {
         let mut out = [0u8; 10];
         let (mant, se) = if self.is_zero() {
@@ -300,6 +330,7 @@ impl Value {
 
     /// Rounds `m * 2^e` (+ a nonzero fraction if `sticky`) to the control
     /// word's precision.
+    #[inline]
     fn round(neg: bool, e: i32, m: u128, sticky: bool, c: Control) -> Value {
         debug_assert!(m != 0);
         let lz = m.leading_zeros();
@@ -318,15 +349,18 @@ impl Value {
     }
 
     /// The MSB's exponent.
+    #[inline]
     fn magnitude(self) -> i32 {
         self.exp + 63
     }
 
+    #[inline]
     pub fn neg(self) -> Value {
         Value { neg: !self.neg, ..self }
     }
 
     /// `fadd`: the exact sum rounded by the control word.
+    #[inline]
     pub fn add(self, other: Value, c: Control) -> Value {
         if self.is_nan() || other.is_nan() {
             return Value::nan_pick(self, other);
@@ -373,12 +407,14 @@ impl Value {
     }
 
     /// `fsub`.
+    #[inline]
     pub fn sub(self, other: Value, c: Control) -> Value {
         // A NaN operand passes through unchanged (its sign is not flipped).
         self.add(if other.is_nan() { other } else { other.neg() }, c)
     }
 
     /// `fmul`.
+    #[inline]
     pub fn mul(self, other: Value, c: Control) -> Value {
         let neg = self.neg != other.neg;
         if self.is_nan() || other.is_nan() {
@@ -394,6 +430,7 @@ impl Value {
     }
 
     /// `fdiv`.
+    #[inline]
     pub fn div(self, other: Value, c: Control) -> Value {
         let neg = self.neg != other.neg;
         if self.is_nan() || other.is_nan() {
@@ -420,6 +457,7 @@ impl Value {
     }
 
     /// The magnitude rounded to an integer by `mode`; `None` from 2^64 up.
+    #[inline]
     fn to_integer(self, mode: Rounding) -> Option<u128> {
         if self.is_zero() {
             return Some(0);
@@ -439,6 +477,7 @@ impl Value {
 
     /// `fistp dword`: the 32-bit integer, 0x80000000 ("integer indefinite")
     /// when it does not fit.
+    #[inline]
     pub fn to_i32(self, mode: Rounding) -> i32 {
         match self.to_integer(mode) {
             Some(m) if self.neg && m <= 1 << 31 => (m as i64).wrapping_neg() as i32,
@@ -451,6 +490,7 @@ impl Value {
     }
 
     /// `fistp qword`.
+    #[inline]
     pub fn to_i64(self, mode: Rounding) -> i64 {
         match self.to_integer(mode) {
             Some(m) if self.neg && m <= 1 << 63 => (m as i128).wrapping_neg() as i64,
@@ -464,17 +504,20 @@ impl Value {
 
     /// `fstp dword`: rounded to a 32-bit float by the rounding mode
     /// (overflow gives infinity or the largest float, as the mode demands).
+    #[inline]
     pub fn to_f32(self, mode: Rounding) -> f32 {
         f32::from_bits(self.to_float(mode, 24, 8, 127) as u32)
     }
 
     /// `fstp qword`.
+    #[inline]
     pub fn to_f64(self, mode: Rounding) -> f64 {
         f64::from_bits(self.to_float(mode, 53, 11, 1023))
     }
 
     /// IEEE bits of `self` rounded to a float with `p` significand bits and
     /// `e_bits` exponent bits.
+    #[inline]
     fn to_float(self, mode: Rounding, p: u32, e_bits: u32, bias: i32) -> u64 {
         let sign = (self.neg as u64) << (p - 1 + e_bits);
         if self.is_zero() {
@@ -551,16 +594,19 @@ pub enum Constant {
 
 impl Value {
     /// The value with the sign cleared (`fabs`; NaNs keep their sign cleared too).
+    #[inline]
     pub fn abs(self) -> Value {
         Value { neg: false, ..self }
     }
 
     /// Whether this is a signaling NaN.
+    #[inline]
     pub fn is_signaling_nan(self) -> bool {
         self.is_nan() && self.mant >> 62 & 1 == 0
     }
 
     /// `fxam` class as (C3, C2, C0).
+    #[inline]
     pub fn class(self) -> (bool, bool, bool) {
         if self.is_nan() {
             (false, false, true)
@@ -574,6 +620,7 @@ impl Value {
     }
 
     /// `fcom`: ordering, unordered if either is a NaN.
+    #[inline]
     pub fn compare(self, other: Value) -> Cmp {
         if self.is_nan() || other.is_nan() {
             return Cmp::Unordered;
@@ -605,6 +652,7 @@ impl Value {
     }
 
     /// A load-constant instruction's value for the rounding mode.
+    #[inline]
     pub fn constant(k: Constant, mode: Rounding) -> Value {
         // The first 128 significand bits and the binary exponent of each
         // irrational constant; the bits beyond are not zero.
@@ -654,6 +702,7 @@ fn isqrt_u256(hi: u128, lo: u128) -> (u128, bool) {
 
 impl Value {
     /// `fsqrt`.
+    #[inline]
     pub fn sqrt(self, c: Control) -> Value {
         if self.is_nan() {
             return Value::nan_pick(self, self);
@@ -677,6 +726,7 @@ impl Value {
 }
 
 /// Passes `x` through, recording an invalid operation when it is outside `min..=max`.
+#[inline]
 pub fn record_invalid_if(x: i64, min: i64, max: i64) -> i64 {
     if x < min || x > max {
         record_invalid();

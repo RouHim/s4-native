@@ -3,10 +3,10 @@
 //! and the host reads them. Objects are COM objects in guest memory (vtable
 //! pointer, reference count) whose methods are shims.
 
+use crate::fasthash::FastMap;
 use crate::{gdi, heap, register_shim, Shim};
 use s4_x86::Cpu;
 use std::cell::RefCell;
-use std::collections::HashMap;
 
 const DD7: &[&str] = &[
     "QueryInterface", "AddRef", "Release", "Compact", "CreateClipper", "CreatePalette", "CreateSurface", "DuplicateSurface", "EnumDisplayModes", "EnumSurfaces", "FlipToGDISurface", "GetCaps", "GetDisplayMode",
@@ -78,13 +78,13 @@ struct Surface {
 
 #[derive(Default)]
 struct Dd {
-    surfaces: HashMap<u32, Surface>,
+    surfaces: FastMap<u32, Surface>,
     display: (u32, u32, u32),
     dd_vtable: u32,
     dd1_vtable: u32,
     surface_vtable: u32,
     /// Bumped whenever a surface's pixels may have changed (for the GPU's copies of textures).
-    versions: HashMap<u32, u64>,
+    versions: FastMap<u32, u64>,
     /// The mode the front end wants, offered by `EnumDisplayModes` so the engine accepts the widescreen mode.
     desired: Option<(u32, u32)>,
 }

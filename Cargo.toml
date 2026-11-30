@@ -18,6 +18,14 @@ opt-level = 1
 [profile.release.package.lifted-gfxengine]
 opt-level = 3
 
+# The processor model and the software x87 run inside every hot loop; their helpers are inlined into the
+# lifted code, so they get the same treatment.
+[profile.release.package.s4-x86]
+opt-level = 3
+
+[profile.release.package.s4-x87]
+opt-level = 3
+
 # The parts of S3.EXE (tools/lift_s3.sh): rustc runs one per core, so few code generation units each (memory).
 [profile.release.package.lifted-s3main-p00]
 opt-level = 1

@@ -387,7 +387,7 @@ impl App {
         }
     }
 
-    /// Scripted input: S4_AUTOCLICK, S4_AUTOKEY, S4_AUTODRAG, S4_FRAME_DUMP, S4_FPS.
+    /// Scripted input: S4_AUTOCLICK, S4_AUTOKEY, S4_AUTODRAG, S4_EXIT_AFTER, S4_FRAME_DUMP, S4_FPS.
     fn tick_scripts(&mut self) {
         let now = self.started.elapsed().as_secs_f32();
         if std::env::var_os("S4_WIN_TRACE").is_some() && (now as u32) != (now - 0.01) as u32 {
@@ -721,6 +721,7 @@ fn main() {
     s4_host::ddraw::set_desired_mode(first.0, first.1);
     let mut app = App::new(display::window_size(first, usable), opts.scale, !opts.windowed);
     let widescreen = display::mode_of(&choice).or(kept) == Some(display::WIDESCREEN_MODE);
+    install_exit_timer();
     std::thread::Builder::new()
         .name("guest-main".into())
         .stack_size(256 << 20)
@@ -737,6 +738,7 @@ fn main() {
                     eprintln!("the game's table of screen sizes is not where it is expected (GOG 2.50.1516 is the tested version)");
                 }
             }
+            w.build_dispatch_ranges();
             w.attach_all();
             profile::scan_counters(w.mem());
             profile::pace_monitor(w.mem());
@@ -774,6 +776,19 @@ fn main() {
         app.update_cursor();
         app.tick_video();
     }
+}
+
+/// S4_EXIT_AFTER="seconds": closes the game window after that long (for scripted runs and benchmarks).
+fn install_exit_timer() {
+    let Some(secs) = std::env::var("S4_EXIT_AFTER").ok().and_then(|s| s.parse::<f32>().ok()) else { return };
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs_f32(secs));
+        unsafe {
+            let mut ev = std::mem::MaybeUninit::<SDL_Event>::zeroed();
+            (*ev.as_mut_ptr()).r#type = SDL_EVENT_QUIT.0;
+            SDL_PushEvent(ev.as_mut_ptr());
+        }
+    });
 }
 
 /// S4_AUTOCLICK="x,y@seconds[:l|r|m];...": (positions and times, kinds).

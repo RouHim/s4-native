@@ -7,6 +7,7 @@ fn main() {
     let mut w = World::new(&s4_lifted::dispatchers());
     s4_host::fs::init(&game, &std::env::temp_dir().join("s4-host"));
     w.load_game(&game.join("Exe"));
+    w.build_dispatch_ranges();
     let missing = w.missing();
     eprintln!("{} imports are not implemented yet:", missing.len());
     for m in &missing {
