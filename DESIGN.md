@@ -134,7 +134,7 @@ A restrained Settlers palette: olive stone and iron carry the surface, old gold 
 
 ## Layout
 
-A 1000×720 desktop window, minimum 820×640. A 16px shell pad holds a header, two work areas, and a single footer line. The header carries the wordmark and a status pill. The body is a wide left column and a fixed 330px right column. The left column holds the readiness tablet and the picture strip directly beneath it; the tablet stretches to keep those related settings attached. The right column holds the chronicle and the 196px seal, with the seal at the bottom right. The footer names the last status and the next action.
+A 1000×720 desktop window, minimum 820×640. A tiling compositor may give the window more height; the content board caps at 1000×720 and centers on a basalt backdrop, so the composition never stretches. A 16px shell pad holds a header, two work areas, and a single footer line. The header carries the wordmark and a status pill. The body is a wide left column and a fixed 330px right column. The left column holds the readiness tablet and the picture strip directly beneath it; the tablet stretches to keep those related settings attached. The right column holds the chronicle and the 196px seal, with the seal at the bottom right. The footer names the last status and the next action.
 
 Spacing rhythm: 4px inside chips, 6–8px inside controls, 8–10px between related rows, 12–16px between regions. Step rows sit inside the tablet with a 2px gold seam between them; the pull toward the seal is vertical, not a card grid.
 
@@ -149,7 +149,7 @@ Panels use a 14px outer radius and 12px inner radius. Controls and buttons use 6
 ## Components
 
 ### The Seal
-The signature entrance. A 196px hit area contains a 140px visible disk inside an iron ring. The ring carries eight gold rivets and three state gems at the crown: game, version, build. Ready uses the gold disk; running uses a dark rust disk with Cream STOP. The whole 196px circle is clickable, not just the center.
+The signature entrance. A 196px hit area contains a 140px visible disk inside an iron ring. The ring carries eight gold rivets and three state gems at the crown: game, version, build. Ready uses the gold disk; running uses a dark rust disk with Cream STOP. The whole 196px circle is clickable, not just the center; Enter and Space activate it when no field consumes the key.
 
 ### Buttons
 Secondary actions are iron rectangles with a 1px Gold Dark border, 6px radius, and 6px/12px padding. Hover lifts the border to Old Gold; pressed returns to Gold Dark; disabled halves the border and uses Muted. Standard desktop buttons, never game-menu plaques.

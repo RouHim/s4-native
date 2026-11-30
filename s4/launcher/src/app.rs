@@ -61,6 +61,7 @@ pub enum Message {
     Stop,
     Tick,
     Activate,
+    Noop,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -267,6 +268,7 @@ impl App {
                 let message = self.gate().message();
                 self.update(message)
             }
+            Message::Noop => Task::none(),
             Message::Tick => {
                 self.tick();
                 Task::none()
@@ -297,6 +299,7 @@ impl App {
                 row![
                     text_input("Game folder or GOG installer", &self.game_path)
                         .on_input(Message::PathChanged)
+                        .on_submit(Message::Noop)
                         .padding(8)
                         .style(theme::text_input_style)
                         .width(Length::Fill),
@@ -1006,6 +1009,7 @@ impl App {
                         .style(ink(theme::MUTED)),
                     text_input("1920", &self.width)
                         .on_input(Message::Width)
+                        .on_submit(Message::Noop)
                         .padding(6)
                         .style(theme::text_input_style)
                         .width(Length::Fixed(88.0)),
@@ -1015,6 +1019,7 @@ impl App {
                         .style(ink(theme::MUTED)),
                     text_input("1080", &self.height)
                         .on_input(Message::Height)
+                        .on_submit(Message::Noop)
                         .padding(6)
                         .style(theme::text_input_style)
                         .width(Length::Fixed(88.0)),
