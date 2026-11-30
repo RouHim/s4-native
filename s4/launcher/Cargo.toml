@@ -14,7 +14,7 @@ path = "src/lib.rs"
 
 [dependencies]
 display-info = "0.5"
-iced = { version = "0.14", default-features = false, features = ["tiny-skia", "x11", "wayland", "smol"] }
+iced = { version = "0.14", default-features = false, features = ["tiny-skia", "x11", "wayland", "smol", "canvas"] }
 image = { version = "0.25", default-features = false, features = ["ico", "png"] }
 libc = "0.2"
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }

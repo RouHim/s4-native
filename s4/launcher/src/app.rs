@@ -1,7 +1,10 @@
+use crate::seal;
 use crate::theme;
 use iced::widget::text;
-use iced::widget::{button, checkbox, column, container, pick_list, row, scrollable, text_input};
-use iced::{Alignment, Color, Element, Font, Length, Subscription, Task, Theme};
+use iced::widget::{
+    button, checkbox, column, container, pick_list, row, rule, scrollable, space, stack, text_input,
+};
+use iced::{Alignment, Color, Element, Font, Length, Padding, Subscription, Task, Theme};
 use s4_launcher::command;
 use s4_launcher::config::{self, Config};
 use s4_launcher::detect::{self, DetectInput};
@@ -267,150 +270,165 @@ impl App {
     }
 
     pub fn view(&self) -> Element<'_, Message> {
-        let game = column![
-            text("Game").size(18),
-            row![
-                text_input("Game folder or GOG installer", &self.game_path)
-                    .on_input(Message::PathChanged)
-                    .padding(8)
-                    .width(Length::Fill),
-                action("Browse…", Some(Message::Browse)),
-                action("Installer…", Some(Message::BrowseInstaller)),
-                action("Detect", Some(Message::Detect)),
+        let header = row![
+            column![
+                engraved("SETTLERS IV", 26.0),
+                text("Native launcher · GOG 2.50.1516")
+                    .font(theme::ui())
+                    .size(12)
+                    .style(ink(theme::MUTED)),
             ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-            row![self.check_badge(), self.folder_badge()].spacing(16),
-            row![
-                action(
-                    "Check installation",
-                    (self.repo.is_some() && self.game_valid && self.job.is_none())
-                        .then_some(Message::Check)
-                ),
-                text(self.setup_hint()).style(tint(Tone::Muted)),
-            ]
-            .spacing(12)
-            .align_y(Alignment::Center),
+            .spacing(0),
+            space::horizontal(),
+            self.status_pill(),
         ]
-        .spacing(6);
+        .align_y(Alignment::Center);
 
-        let mut picture = column![
-            text("Picture").size(18),
-            row![
-                text("Resolution"),
-                pick_list(&self.presets[..], Some(self.preset), Message::Preset)
-                    .padding(6)
-                    .width(Length::Fill),
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center),
-        ]
-        .spacing(6);
-        if self.preset == Preset::Custom {
-            picture = picture.push(
+        let step_game = step(
+            "I",
+            "Game folder",
+            self.game_state(),
+            column![
                 row![
-                    text("Width"),
-                    text_input("1920", &self.width)
-                        .on_input(Message::Width)
+                    text_input("Game folder or GOG installer", &self.game_path)
+                        .on_input(Message::PathChanged)
                         .padding(8)
-                        .width(Length::Fixed(110.0)),
-                    text("Height"),
-                    text_input("1080", &self.height)
-                        .on_input(Message::Height)
-                        .padding(8)
-                        .width(Length::Fixed(110.0)),
+                        .style(theme::text_input_style)
+                        .width(Length::Fill),
+                    secondary("Browse", Some(Message::Browse)),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+                row![
+                    secondary("Installer", Some(Message::BrowseInstaller)),
+                    secondary("Detect", Some(Message::Detect)),
+                    text(self.input_hint())
+                        .font(theme::ui())
+                        .size(11)
+                        .style(ink(theme::MUTED)),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            ]
+            .spacing(6)
+            .into(),
+        );
+
+        let step_version = step(
+            "II",
+            "Version and requirements",
+            self.version_state(),
+            column![
+                row![
+                    secondary(
+                        "Check installation",
+                        (self.repo.is_some() && self.game_valid && self.job.is_none())
+                            .then_some(Message::Check),
+                    ),
+                    text(self.version_hint())
+                        .font(theme::ui())
+                        .size(11)
+                        .style(ink(theme::MUTED)),
                 ]
                 .spacing(10)
-                .align_y(Alignment::Center),
-            );
-        }
-        picture = picture.push(
+                .align_y(Alignment::Center)
+            ]
+            .spacing(4)
+            .into(),
+        );
+
+        let mut build = column![
             row![
-                text("Scaling"),
-                pick_list(&SCALES[..], Some(self.scale), Message::Scale)
-                    .padding(6)
-                    .width(Length::Fill),
+                secondary(
+                    "Set up / rebuild",
+                    (self.repo.is_some() && self.input_exists() && self.job.is_none())
+                        .then_some(Message::Setup),
+                ),
+                checkbox(self.force)
+                    .label("Force unsupported version")
+                    .on_toggle(Message::Force)
+                    .style(theme::checkbox_style),
             ]
             .spacing(10)
             .align_y(Alignment::Center),
-        );
-        let (size_text, size_tone) = self.size_text();
-        picture = picture.push(text(size_text).style(tint(size_tone)));
-
-        let setup = column![
-            text("Setup").size(18),
-            text(self.setup_status()).style(tint(self.setup_tone())),
-            checkbox(self.force)
-                .label("Force an unsupported game version")
-                .on_toggle(Message::Force),
-            row![
-                action(
-                    "Set up / rebuild",
-                    (self.repo.is_some() && self.input_exists() && self.job.is_none())
-                        .then_some(Message::Setup)
-                ),
-                action("Stop", self.job.is_some().then_some(Message::Stop)),
-            ]
-            .spacing(8),
+            text(self.build_hint())
+                .font(theme::ui())
+                .size(11)
+                .style(ink(theme::MUTED)),
         ]
-        .spacing(6);
+        .spacing(4);
+        if let Some(path) = &self.s4play {
+            build = build.push(
+                text(path.display().to_string())
+                    .font(theme::ui())
+                    .size(11)
+                    .style(ink(theme::MUTED)),
+            );
+        }
+        let step_build = step("III", "Build", self.build_state(), build.into());
 
-        let play = column![
-            text("Play").size(18),
-            row![
-                action(
-                    "Launch the game",
-                    self.can_launch().then_some(Message::Launch)
-                ),
-                text(self.play_hint()).style(tint(Tone::Muted)),
+        let tablet = container(
+            column![
+                engraved("READINESS", 12.0),
+                step_game,
+                space::vertical(),
+                rule::horizontal(2).style(theme::rule),
+                step_version,
+                space::vertical(),
+                rule::horizontal(2).style(theme::rule),
+                step_build,
             ]
-            .spacing(12)
-            .align_y(Alignment::Center),
-        ]
-        .spacing(6);
-
-        let log = if self.log.is_empty() {
-            column![text("No output yet.").style(tint(Tone::Muted))]
-                .spacing(2)
-                .width(Length::Fill)
-        } else {
-            let mut lines = column![].spacing(2).width(Length::Fill);
-            for line in &self.log {
-                lines = lines.push(
-                    text(line)
-                        .font(Font::MONOSPACE)
-                        .size(12)
-                        .width(Length::Fill)
-                        .wrapping(text::Wrapping::Word),
-                );
-            }
-            lines
-        };
-        let log = container(
-            scrollable(log)
-                .height(Length::Fixed(170.0))
-                .width(Length::Fill),
+            .spacing(8)
+            .height(Length::Fill),
         )
-        .padding(8)
-        .style(theme::log_panel);
+        .padding(14)
+        .height(Length::Fill)
+        .style(theme::tablet);
 
-        let content = column![
-            game,
-            picture,
-            setup,
-            play,
-            text("Log").size(18),
-            log,
-            text(&self.status.text).style(tint(self.status.tone)),
-        ]
-        .spacing(10);
-
-        container(content)
-            .padding(16)
-            .width(Length::Fill)
+        let left = column![tablet, self.picture_panel()]
+            .spacing(10)
             .height(Length::Fill)
-            .style(theme::panel)
-            .into()
+            .width(Length::Fill);
+
+        let right = column![self.chronicle(), self.seal()]
+            .spacing(10)
+            .height(Length::Fill)
+            .width(Length::Fixed(330.0));
+
+        let body = row![left, right]
+            .spacing(12)
+            .height(Length::Fill)
+            .width(Length::Fill);
+
+        let footer = row![
+            text(&self.status.text)
+                .font(theme::ui())
+                .size(13)
+                .style(tint(self.status.tone)),
+            space::horizontal(),
+            text(self.next_hint())
+                .font(theme::ui())
+                .size(11)
+                .style(ink(theme::MUTED)),
+        ]
+        .spacing(16)
+        .align_y(Alignment::Center);
+
+        container(
+            column![
+                header,
+                rule::horizontal(1).style(theme::rule),
+                body,
+                rule::horizontal(1).style(theme::rule),
+                footer
+            ]
+            .spacing(10),
+        )
+        .padding(16)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(theme::app_shell)
+        .into()
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -765,75 +783,337 @@ impl App {
         path.is_dir() || path.is_file()
     }
 
-    fn can_launch(&self) -> bool {
-        self.game_valid
-            && self.s4play.is_some()
-            && self.resolution().is_some()
-            && self.job.is_none()
+    fn input_is_file(&self) -> bool {
+        self.expanded_path().is_file()
     }
 
-    fn check_badge(&self) -> Element<'_, Message> {
-        let (label, tone) = match self.check {
-            CheckState::Unknown => ("Not checked", Tone::Muted),
-            CheckState::Running => ("Checking…", Tone::Warn),
-            CheckState::Ok => ("Supported GOG 2.50.1516", Tone::Good),
-            CheckState::Failed => ("Version check failed — see log", Tone::Bad),
-        };
-        text(label).style(tint(tone)).into()
-    }
-
-    fn folder_badge(&self) -> Element<'_, Message> {
-        let (label, tone) = if self.game_path.trim().is_empty() {
-            ("No game selected", Tone::Muted)
-        } else if self.game_valid {
-            ("Game folder found", Tone::Good)
-        } else if self.input_exists() {
-            ("Installer / incomplete folder", Tone::Warn)
-        } else {
-            ("Path not found", Tone::Bad)
-        };
-        text(label).style(tint(tone)).into()
-    }
-
-    fn setup_hint(&self) -> String {
-        if self.repo.is_some() {
-            "Setup runs tools/setup.sh and streams its output here.".into()
-        } else {
-            "Repository not found: setup unavailable; an installed s4play can still be launched."
-                .into()
-        }
-    }
-
-    fn setup_status(&self) -> String {
-        if self.job.as_ref().is_some_and(|j| j.kind == JobKind::Setup) {
-            "Setup is running.".into()
-        } else if self.repo.is_none() {
-            "Setup unavailable (no repository found).".into()
-        } else {
-            "Setup checks the version, lifts the game and builds s4play.".into()
-        }
-    }
-
-    fn setup_tone(&self) -> Tone {
-        if self.job.as_ref().is_some_and(|j| j.kind == JobKind::Setup) {
-            Tone::Info
-        } else if self.repo.is_none() {
-            Tone::Warn
-        } else {
-            Tone::Muted
-        }
-    }
-
-    fn play_hint(&self) -> String {
+    fn gate(&self) -> Gate {
         if self.job.is_some() {
-            "Busy with another operation.".into()
-        } else if self.s4play.is_none() {
-            "s4play is not built yet.".into()
+            Gate::Stop
+        } else if !self.input_exists() {
+            Gate::Browse
+        } else if self.game_valid && self.s4play.is_some() {
+            // A built game is launchable even when the version check needs attention.
+            Gate::Launch
+        } else if self.repo.is_none() {
+            Gate::Browse
         } else if !self.game_valid {
-            "Choose a valid game folder.".into()
+            if self.input_is_file() {
+                Gate::Setup
+            } else {
+                Gate::Browse
+            }
+        } else if self.check == CheckState::Failed && self.force {
+            Gate::Setup
+        } else if self.check != CheckState::Ok {
+            Gate::Check
+        } else if self.s4play.is_none() {
+            Gate::Setup
         } else {
-            "Starts s4play with the chosen picture settings.".into()
+            Gate::Launch
         }
+    }
+
+    fn status_pill(&self) -> Element<'_, Message> {
+        let (label, tone) = self.overall();
+        container(
+            text(label)
+                .font(theme::ui())
+                .size(11)
+                .style(ink(theme::CREAM)),
+        )
+        .padding([3, 9])
+        .style(theme::chip(tone.color()))
+        .into()
+    }
+
+    fn overall(&self) -> (String, Tone) {
+        if self.job.is_some() {
+            ("WORKING".into(), Tone::Warn)
+        } else if self.game_valid
+            && self.s4play.is_some()
+            && (self.check == CheckState::Ok || self.repo.is_none())
+        {
+            ("READY".into(), Tone::Good)
+        } else if self.check == CheckState::Failed {
+            ("ATTENTION".into(), Tone::Bad)
+        } else if !self.game_valid {
+            ("GAME NEEDED".into(), Tone::Warn)
+        } else {
+            ("SETUP NEEDED".into(), Tone::Warn)
+        }
+    }
+
+    fn game_state(&self) -> (String, Tone) {
+        if self.game_path.trim().is_empty() {
+            ("NO FOLDER".into(), Tone::Muted)
+        } else if self.game_valid {
+            ("READY".into(), Tone::Good)
+        } else if self.input_exists() {
+            ("INSTALLER".into(), Tone::Info)
+        } else {
+            ("NOT FOUND".into(), Tone::Bad)
+        }
+    }
+
+    fn version_state(&self) -> (String, Tone) {
+        if self.repo.is_none() {
+            return ("SETUP UNAVAILABLE".into(), Tone::Muted);
+        }
+        if !self.game_valid {
+            return if self.input_exists() {
+                ("SELECT FOLDER".into(), Tone::Muted)
+            } else {
+                ("WAITING".into(), Tone::Muted)
+            };
+        }
+        match self.check {
+            CheckState::Unknown => ("NOT CHECKED".into(), Tone::Muted),
+            CheckState::Running => ("CHECKING".into(), Tone::Warn),
+            CheckState::Ok => ("SUPPORTED".into(), Tone::Good),
+            CheckState::Failed => ("MISMATCH".into(), Tone::Bad),
+        }
+    }
+
+    fn build_state(&self) -> (String, Tone) {
+        if self.s4play.is_some() {
+            ("READY".into(), Tone::Good)
+        } else if self.repo.is_some() {
+            ("NOT BUILT".into(), Tone::Warn)
+        } else {
+            ("UNAVAILABLE".into(), Tone::Muted)
+        }
+    }
+
+    fn input_hint(&self) -> String {
+        if self.game_path.trim().is_empty() {
+            "No folder selected.".into()
+        } else if self.game_valid {
+            "Folder recognised.".into()
+        } else if self.input_exists() {
+            "Installer selected; setup can unpack it.".into()
+        } else {
+            "Path not found.".into()
+        }
+    }
+
+    fn version_hint(&self) -> String {
+        if self.repo.is_none() {
+            return "Repository not found; an installed s4play can still be launched.".into();
+        }
+        if !self.game_valid {
+            return "Choose a game folder first.".into();
+        }
+        match self.check {
+            CheckState::Unknown => "Not checked yet.".into(),
+            CheckState::Running => "Hashing the game files…".into(),
+            CheckState::Ok => "Executables match GOG 2.50.1516.".into(),
+            CheckState::Failed => "The hashes differ; tick Force below to build anyway.".into(),
+        }
+    }
+
+    fn build_hint(&self) -> String {
+        if self.s4play.is_some() {
+            "s4play is built.".into()
+        } else if self.repo.is_none() {
+            "No repository: setup is unavailable.".into()
+        } else {
+            "Setup checks, lifts and builds; the chronicle shows the work.".into()
+        }
+    }
+
+    fn next_hint(&self) -> String {
+        match self.gate() {
+            Gate::Browse => "Choose the folder that contains S4.exe.".into(),
+            Gate::Check => "The gate opens once the supported GOG build is verified.".into(),
+            Gate::Setup => {
+                "Setup translates the game and builds s4play; this can take minutes.".into()
+            }
+            Gate::Launch => "Press the seal to start s4play with the chosen picture.".into(),
+            Gate::Stop => "The current operation is running; Stop ends its process group.".into(),
+        }
+    }
+
+    fn picture_panel(&self) -> Element<'_, Message> {
+        let resolution = pick_list(&self.presets[..], Some(self.preset), Message::Preset)
+            .style(theme::pick_list_style)
+            .padding(6)
+            .width(Length::Fill);
+        let scaling = pick_list(&SCALES[..], Some(self.scale), Message::Scale)
+            .style(theme::pick_list_style)
+            .padding(6)
+            .width(Length::Fill);
+
+        let mut fields = column![
+            row![
+                text("Resolution")
+                    .font(theme::ui())
+                    .size(12)
+                    .width(Length::Fixed(92.0))
+                    .style(ink(theme::MUTED)),
+                resolution,
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![
+                text("Scaling")
+                    .font(theme::ui())
+                    .size(12)
+                    .width(Length::Fixed(92.0))
+                    .style(ink(theme::MUTED)),
+                scaling,
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(6);
+        if self.preset == Preset::Custom {
+            fields = fields.push(
+                row![
+                    text("Size")
+                        .font(theme::ui())
+                        .size(12)
+                        .width(Length::Fixed(92.0))
+                        .style(ink(theme::MUTED)),
+                    text_input("1920", &self.width)
+                        .on_input(Message::Width)
+                        .padding(6)
+                        .style(theme::text_input_style)
+                        .width(Length::Fixed(88.0)),
+                    text("×")
+                        .font(theme::ui())
+                        .size(13)
+                        .style(ink(theme::MUTED)),
+                    text_input("1080", &self.height)
+                        .on_input(Message::Height)
+                        .padding(6)
+                        .style(theme::text_input_style)
+                        .width(Length::Fixed(88.0)),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            );
+        }
+        let (hint, tone) = self.size_text();
+        container(
+            column![
+                engraved("PICTURE", 12.0),
+                fields,
+                text(hint).font(theme::ui()).size(11).style(tint(tone)),
+            ]
+            .spacing(8),
+        )
+        .padding(14)
+        .style(theme::tablet)
+        .into()
+    }
+
+    fn chronicle(&self) -> Element<'_, Message> {
+        let mut lines = column![].spacing(1).width(Length::Fill);
+        if self.log.is_empty() {
+            lines = lines.push(
+                text("The chronicle begins when setup or the game runs.")
+                    .font(theme::ui())
+                    .size(11)
+                    .style(ink(theme::MUTED)),
+            );
+        } else {
+            for line in &self.log {
+                lines = lines.push(
+                    text(line)
+                        .font(Font::MONOSPACE)
+                        .size(11)
+                        .style(ink(Color {
+                            a: 0.86,
+                            ..theme::CREAM
+                        }))
+                        .width(Length::Fill)
+                        .wrapping(text::Wrapping::Word),
+                );
+            }
+        }
+
+        container(
+            column![
+                row![
+                    engraved("CHRONICLE", 13.0),
+                    space::horizontal(),
+                    secondary("Stop", self.job.is_some().then_some(Message::Stop)),
+                ]
+                .align_y(Alignment::Center),
+                scrollable(lines)
+                    .style(theme::scrollable_style)
+                    .height(Length::Fill)
+                    .width(Length::Fill),
+            ]
+            .spacing(8),
+        )
+        .padding(12)
+        .style(theme::iron_panel)
+        .width(Length::Fixed(330.0))
+        .height(Length::Fill)
+        .into()
+    }
+
+    fn seal(&self) -> Element<'_, Message> {
+        let gate = self.gate();
+        let (label, sub) = (gate.label(), gate.sub());
+        let color = if gate == Gate::Stop {
+            theme::CREAM
+        } else {
+            theme::BASALT
+        };
+        let words = container(
+            column![
+                text(label)
+                    .font(theme::display())
+                    .size(18)
+                    .style(ink(color))
+                    .width(Length::Fill)
+                    .align_x(Alignment::Center),
+                text(sub)
+                    .font(theme::ui())
+                    .size(10)
+                    .style(ink(color))
+                    .width(Length::Fill)
+                    .align_x(Alignment::Center),
+            ]
+            .spacing(2)
+            .align_x(Alignment::Center),
+        )
+        .width(196)
+        .height(196)
+        .center_x(Length::Fill)
+        .center_y(Length::Fill);
+
+        let hit = button(text("").font(theme::ui()).size(1))
+            .width(196)
+            .height(196)
+            .padding(0)
+            .style(theme::seal_hit)
+            .on_press(gate.message());
+        let hit = container(hit)
+            .width(196)
+            .height(196)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill);
+
+        container(stack![
+            seal::view(self.gems(), gate == Gate::Stop),
+            hit,
+            words
+        ])
+        .width(Length::Fill)
+        .center_x(Length::Fill)
+        .into()
+    }
+
+    fn gems(&self) -> [Color; 3] {
+        [
+            gem(self.game_state().1),
+            gem(self.version_state().1),
+            gem(self.build_state().1),
+        ]
     }
 
     fn size_text(&self) -> (String, Tone) {
@@ -870,11 +1150,133 @@ fn tint(tone: Tone) -> impl Fn(&Theme) -> text::Style {
     }
 }
 
-fn action<'a>(label: &'a str, message: Option<Message>) -> button::Button<'a, Message> {
-    let button = button(text(label)).padding(8).style(theme::gold_button);
+fn engraved<'a>(label: &'a str, size: f32) -> Element<'a, Message> {
+    let shadow = container(
+        text(label)
+            .font(theme::display())
+            .size(size)
+            .style(ink(Color {
+                a: 0.85,
+                ..theme::IRON
+            })),
+    )
+    .padding(Padding {
+        top: 1.0,
+        right: 0.0,
+        bottom: 0.0,
+        left: 0.0,
+    });
+    stack![
+        shadow,
+        text(label)
+            .font(theme::display())
+            .size(size)
+            .style(ink(theme::GOLD_LIGHT))
+    ]
+    .into()
+}
+
+fn ink(color: Color) -> impl Fn(&Theme) -> text::Style {
+    move |_| text::Style { color: Some(color) }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Gate {
+    Browse,
+    Check,
+    Setup,
+    Launch,
+    Stop,
+}
+
+impl Gate {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Browse => "CHOOSE",
+            Self::Check => "CHECK",
+            Self::Setup => "SET UP",
+            Self::Launch => "ENTER",
+            Self::Stop => "STOP",
+        }
+    }
+
+    fn sub(self) -> &'static str {
+        match self {
+            Self::Browse => "GAME FOLDER",
+            Self::Check => "VERSION",
+            Self::Setup => "BUILD",
+            Self::Launch => "THE GAME",
+            Self::Stop => "RUNNING",
+        }
+    }
+
+    fn message(self) -> Message {
+        match self {
+            Self::Browse => Message::Browse,
+            Self::Check => Message::Check,
+            Self::Setup => Message::Setup,
+            Self::Launch => Message::Launch,
+            Self::Stop => Message::Stop,
+        }
+    }
+}
+
+fn secondary<'a>(label: &'a str, message: Option<Message>) -> button::Button<'a, Message> {
+    let button = button(text(label).font(theme::ui()).size(13))
+        .padding([6, 12])
+        .style(theme::secondary_button);
     match message {
         Some(message) => button.on_press(message),
         None => button,
+    }
+}
+
+fn step<'a>(
+    numeral: &'a str,
+    title: &'a str,
+    state: (String, Tone),
+    body: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let (label, tone) = state;
+    column![
+        row![
+            text(numeral)
+                .font(theme::display())
+                .size(13)
+                .style(ink(theme::GOLD))
+                .width(22),
+            text(title)
+                .font(theme::ui())
+                .size(15)
+                .style(ink(theme::CREAM)),
+            space::horizontal(),
+            chip(label, tone),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+        row![iced::widget::Space::new().width(22), body].spacing(8),
+    ]
+    .spacing(6)
+    .into()
+}
+
+fn chip<'a>(label: String, tone: Tone) -> Element<'a, Message> {
+    container(
+        text(label)
+            .font(theme::ui())
+            .size(11)
+            .style(ink(theme::CREAM)),
+    )
+    .padding([1, 6])
+    .style(theme::chip(tone.color()))
+    .into()
+}
+
+fn gem(tone: Tone) -> Color {
+    if tone == Tone::Muted {
+        theme::GOLD_DARK
+    } else {
+        tone.color()
     }
 }
 
